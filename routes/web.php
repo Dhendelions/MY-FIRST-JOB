@@ -8,8 +8,10 @@ use App\Http\Controllers\SpreadsheetController;
 use App\Http\Controllers\CompanyYearController;
 use App\Http\Controllers\CompanyUserController;
 use App\Http\Controllers\CompanyActivityLogController;
+use App\Http\Controllers\PayrollController;
 use App\Http\Middleware\EnsureWorkspaceAdminReauthentication;
 use App\Http\Middleware\EnsureWorkspaceAccess;
+use App\Http\Middleware\EnsurePayrollOwner;
 
 /*
 |--------------------------------------------------------------------------
@@ -54,6 +56,11 @@ Route::middleware(['auth', EnsureWorkspaceAdminReauthentication::class, EnsureWo
 
     // Company Operational Year Management & Analytics
     Route::get('/company/year/{year}', [CompanyYearController::class, 'show'])->name('company.year');
+    Route::get('/company/year/{year}/month/{month}', [CompanyYearController::class, 'showMonth'])->name('company.month');
+    Route::get('/company/year/{year}/month/{month}/payroll/{sheet?}', [PayrollController::class, 'workspace'])
+        ->middleware(EnsurePayrollOwner::class)
+        ->whereIn('sheet', ['absensi', 'borongan', 'payroll', 'thr'])
+        ->name('payroll.workspace');
     Route::post('/company/year/{year}/unlock', [CompanyYearController::class, 'unlock'])->name('company.year.unlock');
     Route::post('/company/year/{year}/password', [CompanyYearController::class, 'setPassword'])->name('company.year.password');
     Route::post('/company/years', [CompanyYearController::class, 'store'])->name('company.years.store');
@@ -104,4 +111,37 @@ Route::middleware(['auth', EnsureWorkspaceAdminReauthentication::class, EnsureWo
     Route::put('/spreadsheet/column/{column}', [SpreadsheetController::class, 'updateColumn'])->name('spreadsheet.column.update');
     Route::post('/spreadsheet/row/{sheet}', [SpreadsheetController::class, 'addRow'])->name('spreadsheet.row.add');
     Route::delete('/spreadsheet/row/{row}', [SpreadsheetController::class, 'deleteRow'])->name('spreadsheet.row.delete');
+
+    // Payroll Backend & Formula Parity API Contracts (Strictly Owner Only)
+    Route::prefix('/company/payroll')->middleware(EnsurePayrollOwner::class)->name('payroll.')->group(function () {
+        Route::get('/analytics/{year?}', [PayrollController::class, 'analytics'])->name('analytics');
+        Route::get('/employees', [PayrollController::class, 'listEmployees'])->name('employees.index');
+        Route::post('/employees', [PayrollController::class, 'storeEmployee'])->name('employees.store');
+        Route::put('/employees/{employee}', [PayrollController::class, 'updateEmployee'])->name('employees.update');
+        Route::delete('/employees/{employee}', [PayrollController::class, 'destroyEmployee'])->name('employees.destroy');
+
+        Route::get('/periods/{year}/{month}', [PayrollController::class, 'showPeriod'])->name('periods.show');
+        Route::get('/periods/{year}/{month}/export-xlsx', [PayrollController::class, 'exportXlsx'])->name('export');
+        Route::post('/periods/{year}/{month}/assign-employees', [PayrollController::class, 'assignEmployees'])->name('periods.assign-employees');
+        Route::post('/periods/{year}/{month}/recalculate', [PayrollController::class, 'recalculatePeriod'])->name('periods.recalculate');
+        Route::get('/periods/{year}/{month}/formula-audit', [PayrollController::class, 'formulaAudit'])->name('periods.formula-audit');
+
+        Route::get('/periods/{year}/{month}/absensi', [PayrollController::class, 'showAbsensi'])->name('absensi.show');
+        Route::put('/absensi/{attendance}/day/{dayNumber}', [PayrollController::class, 'updateAttendanceDay'])->name('absensi.update-day');
+        Route::put('/absensi/{attendance}/prior-absen', [PayrollController::class, 'updatePriorAbsen'])->name('absensi.update-prior-absen');
+
+        Route::get('/periods/{year}/{month}/borongan', [PayrollController::class, 'showBorongan'])->name('borongan.show');
+        Route::post('/periods/{year}/{month}/borongan/batches', [PayrollController::class, 'storeBoronganBatch'])->name('borongan.batches.store');
+        Route::put('/borongan/batches/{batch}', [PayrollController::class, 'updateBoronganBatch'])->name('borongan.batches.update');
+        Route::delete('/borongan/batches/{batch}', [PayrollController::class, 'destroyBoronganBatch'])->name('borongan.batches.destroy');
+        Route::put('/borongan/batches/{batch}/worker-item', [PayrollController::class, 'upsertBoronganItem'])->name('borongan.items.upsert');
+        Route::put('/periods/{year}/{month}/borongan/reconciliation', [PayrollController::class, 'updateBoronganReconciliation'])->name('borongan.reconciliation.update');
+
+        Route::get('/periods/{year}/{month}/records', [PayrollController::class, 'showPayrollRecords'])->name('records.index');
+        Route::put('/records/{record}', [PayrollController::class, 'updatePayrollRecord'])->name('records.update');
+        Route::put('/records/{record}/payment-status', [PayrollController::class, 'updatePayrollPaymentStatus'])->name('records.payment-status');
+
+        Route::get('/periods/{year}/{month}/thr', [PayrollController::class, 'showThr'])->name('thr.index');
+        Route::put('/thr/{thrRecord}', [PayrollController::class, 'updateThrRecord'])->name('thr.update');
+    });
 });

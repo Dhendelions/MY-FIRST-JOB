@@ -151,7 +151,6 @@
 
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
              x-data="{
-                activePasswordModalYear: null,
                 openUnlockModal(year) {
                     $dispatch('open-workspace-unlock', {
                         year: year,
@@ -160,7 +159,10 @@
                     });
                 },
                 openPasswordModal(year) {
-                    this.activePasswordModalYear = year;
+                    $dispatch('open-workspace-password-settings', {
+                        year: year,
+                        actionUrl: '/company/year/' + year + '/password'
+                    });
                 }
              }">
             @foreach($operationalYears as $opY)
@@ -278,69 +280,6 @@
                     </div>
                 </div>
             @endforeach
-
-            <!-- Modal Set Password Workspace (Owner) -->
-            <div x-show="activePasswordModalYear !== null" 
-                 x-cloak
-                 class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#142B4A]/30 backdrop-blur-xs"
-                 @keydown.escape.window="activePasswordModalYear = null">
-                <div class="bg-white w-full max-w-md rounded-2xl border border-[#E5EAF0] shadow-xl p-6 space-y-5 modal-enter"
-                     @click.outside="activePasswordModalYear = null">
-                    <div class="flex items-center justify-between pb-3 border-b border-[#E5EAF0]">
-                        <div class="flex items-center gap-2">
-                            <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center font-bold text-sm">
-                                🔑
-                            </div>
-                            <h3 class="text-base font-bold text-[#263445]" x-text="'Atur Password Ruang Kerja ' + activePasswordModalYear"></h3>
-                        </div>
-                        <button type="button" @click="activePasswordModalYear = null" class="text-[#7B8794] hover:text-[#263445] text-lg">&times;</button>
-                    </div>
-
-                    <form :action="'/company/year/' + activePasswordModalYear + '/password'" method="POST" class="space-y-4">
-                        @csrf
-                        <div class="p-3 bg-[#FEF3C7] border border-amber-200 rounded-xl text-xs text-[#b45309] leading-relaxed">
-                            <p class="font-bold">Perhatian:</p>
-                            <p class="mt-0.5">
-                                Mengubah password akan membatalkan sesi Admin yang sedang aktif untuk tahun ini. Kosongkan kolom jika ingin mematikan proteksi password.
-                            </p>
-                        </div>
-
-                        <div>
-                            <label for="dashboard_new_password" class="block text-xs font-bold text-[#263445] uppercase tracking-wider mb-1.5">
-                                Password Baru (Min. 4 Karakter)
-                            </label>
-                            <input type="password" 
-                                   name="password" 
-                                   id="dashboard_new_password" 
-                                   placeholder="Kosongkan untuk menghapus password"
-                                   class="w-full px-3.5 py-2.5 rounded-xl border border-[#E5EAF0] focus:border-[#142B4A] focus:ring-2 focus:ring-[#142B4A]/10 text-sm text-[#263445] outline-none transition-all">
-                        </div>
-
-                        <div>
-                            <label for="dashboard_new_password_confirmation" class="block text-xs font-bold text-[#263445] uppercase tracking-wider mb-1.5">
-                                Konfirmasi Password Baru
-                            </label>
-                            <input type="password" 
-                                   name="password_confirmation" 
-                                   id="dashboard_new_password_confirmation" 
-                                   placeholder="Ulangi password baru"
-                                   class="w-full px-3.5 py-2.5 rounded-xl border border-[#E5EAF0] focus:border-[#142B4A] focus:ring-2 focus:ring-[#142B4A]/10 text-sm text-[#263445] outline-none transition-all">
-                        </div>
-
-                        <div class="flex items-center justify-end gap-3 pt-3 border-t border-[#E5EAF0]">
-                            <button type="button" 
-                                    @click="activePasswordModalYear = null" 
-                                    class="px-4 py-2 rounded-xl btn-secondary-gradient font-bold text-xs">
-                                Batal
-                            </button>
-                            <button type="submit" 
-                                    class="px-4 py-2 rounded-xl btn-primary-gradient font-bold text-xs">
-                                Simpan Password
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
         </div>
     </div>
     @endif

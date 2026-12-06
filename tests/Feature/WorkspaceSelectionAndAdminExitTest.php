@@ -228,11 +228,13 @@ class WorkspaceSelectionAndAdminExitTest extends TestCase
 
                 $request->get(route('group.workspace', [$group->id, $sheet->id]))
                     ->assertOk()
-                    ->assertSee('Peran Anda:')
-                    ->assertSee('Persistent header workspace')
-                    ->assertSee('Riwayat Aktivitas')
-                    ->assertSee('title="Kelola Anggota & Peran"', false)
-                    ->assertSee('sticky top-0 z-30', false);
+                    ->assertSee('formula-bar-container')
+                    ->assertSee('Backup Spreadsheet')
+                    ->assertSee('Memproses...')
+                    ->assertSee('Tersimpan')
+                    ->assertSee('bottom-tabs')
+                    ->assertDontSee('Peran Anda:')
+                    ->assertDontSee('Navigasi:');
             }
         }
     }

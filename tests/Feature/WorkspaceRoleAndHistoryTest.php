@@ -329,7 +329,7 @@ class WorkspaceRoleAndHistoryTest extends TestCase
 
     public function test_workspace_view_renders_cleanly_without_raw_javascript_leakage(): void
     {
-        $leader = User::create(['name' => 'Render Master', 'email' => 'render@example.test', 'password' => 'password']);
+        $leader = User::create(['name' => 'Render Master', 'email' => 'render@example.test', 'password' => 'password', 'role' => 'owner']);
         $group = FisheriesGroup::create([
             'name' => 'Clean Render Workspace',
             'invite_code' => 'WS-CLEAN-01',
@@ -347,10 +347,13 @@ class WorkspaceRoleAndHistoryTest extends TestCase
         $this->assertStringNotContainsString('x-data="{ members: [', $content);
         $this->assertStringNotContainsString('x-data="{members:[', $content);
 
-        // Must contain clean manager function call and modal buttons
+        // Must contain clean manager function call and streamlined Formula Bar Backup button
         $response->assertSee('workspaceMembersManager(', false);
-        $response->assertSee('Kelola Anggota');
+        $response->assertSee('formula-bar-container');
         $response->assertSee('Backup Spreadsheet');
+        $response->assertSee('Memproses...');
+        $response->assertSee('Tersimpan');
+        $response->assertDontSee('Peran Anda:');
     }
 
     public function test_workspace_supports_multi_leader_and_multi_admin(): void

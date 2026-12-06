@@ -65,6 +65,14 @@ class MonthlyWorkspace extends Model
     }
 
     /**
+     * Relationship: The payroll period associated with this monthly workspace.
+     */
+    public function payrollPeriod(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(PayrollPeriod::class, 'monthly_workspace_id');
+    }
+
+    /**
      * Helper: Month name in Indonesian.
      */
     public static function getMonthName(int $month): string

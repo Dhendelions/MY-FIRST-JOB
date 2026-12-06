@@ -161,6 +161,10 @@ class CompanyWorkspaceInitializer
                     ]
                 );
 
+                if (\Illuminate\Support\Facades\Schema::hasTable('payroll_periods')) {
+                    app(PayrollWorkspaceInitializer::class)->initializePeriod($monthlyWorkspace);
+                }
+
                 if ($ownerId) {
                     GroupMember::firstOrCreate(
                         ['group_id' => $group->id, 'user_id' => $ownerId],

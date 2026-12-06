@@ -23,6 +23,17 @@ class SpreadsheetCell extends Model
         'format' => 'array',
     ];
 
+    protected static function booted(): void
+    {
+        static::saved(function () {
+            \App\Services\CompanyAnalyticsService::invalidateCache();
+        });
+
+        static::deleted(function () {
+            \App\Services\CompanyAnalyticsService::invalidateCache();
+        });
+    }
+
     /**
      * Parent row.
      */

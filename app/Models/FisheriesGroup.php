@@ -35,6 +35,60 @@ class FisheriesGroup extends Model
     ];
 
     /**
+     * Booted model events:
+     * Ensure robust cascade deletion of dependent spreadsheet activities, sheets, cells,
+     * rows, columns, and members even on hosting environments without database-level CASCADE.
+     */
+    protected static function booted(): void
+    {
+        static::deleting(function (FisheriesGroup $group) {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($group) {
+                \Illuminate\Support\Facades\DB::table('spreadsheet_activities')
+                    ->where('group_id', $group->id)
+                    ->delete();
+
+                $sheetIds = \Illuminate\Support\Facades\DB::table('spreadsheet_sheets')
+                    ->where('group_id', $group->id)
+                    ->pluck('id');
+
+                if ($sheetIds->isNotEmpty()) {
+                    \Illuminate\Support\Facades\DB::table('spreadsheet_cells')
+                        ->whereIn('sheet_id', $sheetIds)
+                        ->delete();
+                    \Illuminate\Support\Facades\DB::table('spreadsheet_rows')
+                        ->whereIn('sheet_id', $sheetIds)
+                        ->delete();
+                    \Illuminate\Support\Facades\DB::table('spreadsheet_columns')
+                        ->whereIn('sheet_id', $sheetIds)
+                        ->delete();
+                    \Illuminate\Support\Facades\DB::table('spreadsheet_sheets')
+                        ->where('group_id', $group->id)
+                        ->delete();
+                }
+
+                \Illuminate\Support\Facades\DB::table('group_members')
+                    ->where('group_id', $group->id)
+                    ->delete();
+
+                if (\Illuminate\Support\Facades\Schema::hasTable('payroll_periods')) {
+                    $mwIds = \Illuminate\Support\Facades\DB::table('monthly_workspaces')
+                        ->where('group_id', $group->id)
+                        ->pluck('id');
+                    if ($mwIds->isNotEmpty()) {
+                        \Illuminate\Support\Facades\DB::table('payroll_periods')
+                            ->whereIn('monthly_workspace_id', $mwIds)
+                            ->delete();
+                    }
+                }
+
+                \Illuminate\Support\Facades\DB::table('monthly_workspaces')
+                    ->where('group_id', $group->id)
+                    ->delete();
+            });
+        });
+    }
+
+    /**
      * Relationship: Monthly workspace metadata if this group represents an operational month.
      */
     public function monthlyWorkspace(): \Illuminate\Database\Eloquent\Relations\HasOne

@@ -31,6 +31,17 @@ class OperationalYear extends Model
         'password_version' => 'integer',
     ];
 
+    protected static function booted(): void
+    {
+        static::saved(function (OperationalYear $year) {
+            \App\Services\CompanyAnalyticsService::invalidateCache($year->id);
+        });
+
+        static::deleted(function (OperationalYear $year) {
+            \App\Services\CompanyAnalyticsService::invalidateCache($year->id);
+        });
+    }
+
     /**
      * Determine if this operational year has password protection configured.
      */
@@ -223,6 +234,14 @@ class OperationalYear extends Model
     public function monthlyWorkspaces(): HasMany
     {
         return $this->hasMany(MonthlyWorkspace::class, 'year_id')->orderBy('month');
+    }
+
+    /**
+     * Relationship: Payroll periods across this operational year.
+     */
+    public function payrollPeriods(): HasMany
+    {
+        return $this->hasMany(PayrollPeriod::class, 'operational_year_id');
     }
 
     /**

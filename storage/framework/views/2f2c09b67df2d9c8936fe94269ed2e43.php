@@ -395,6 +395,75 @@
 </head>
 <body class="h-full flex text-slate-800 antialiased font-sans" x-data="{ 
     mobileSidebarOpen: false,
+    desktopSidebarCollapsed: false,
+    desktopSidebarWidth: 288,
+    isResizingSidebar: false,
+    isDesktopViewport: window.innerWidth >= 1024,
+    initSidebarPreferences() {
+        try {
+            const savedWidth = parseInt(localStorage.getItem('dm_sidebar_width'), 10);
+            if (!isNaN(savedWidth)) {
+                this.desktopSidebarWidth = this.clampSidebarWidth(savedWidth);
+            }
+            this.desktopSidebarCollapsed = localStorage.getItem('dm_sidebar_collapsed') === 'true';
+        } catch (e) {}
+
+        this._onViewportResize = () => {
+            this.isDesktopViewport = window.innerWidth >= 1024;
+            if (this.isDesktopViewport) {
+                this.desktopSidebarWidth = this.clampSidebarWidth(this.desktopSidebarWidth);
+            }
+        };
+        window.addEventListener('resize', this._onViewportResize);
+    },
+    clampSidebarWidth(w) {
+        const viewportMax = Math.max(220, Math.min(440, window.innerWidth - 360));
+        return Math.min(viewportMax, Math.max(216, Number(w) || 288));
+    },
+    toggleDesktopSidebar() {
+        this.desktopSidebarCollapsed = !this.desktopSidebarCollapsed;
+        try {
+            localStorage.setItem('dm_sidebar_collapsed', this.desktopSidebarCollapsed ? 'true' : 'false');
+        } catch (e) {}
+    },
+    resetSidebarWidth() {
+        this.desktopSidebarWidth = 288;
+        this.desktopSidebarCollapsed = false;
+        try {
+            localStorage.setItem('dm_sidebar_width', '288');
+            localStorage.setItem('dm_sidebar_collapsed', 'false');
+        } catch (e) {}
+    },
+    startSidebarResize(event) {
+        if (!this.isDesktopViewport || this.desktopSidebarCollapsed) return;
+        this.isResizingSidebar = true;
+        const startX = event.clientX;
+        const startWidth = this.desktopSidebarWidth;
+        const prevUserSelect = document.body.style.userSelect;
+        const prevCursor = document.body.style.cursor;
+        document.body.style.userSelect = 'none';
+        document.body.style.cursor = 'col-resize';
+
+        const onMove = (moveEvt) => {
+            const delta = moveEvt.clientX - startX;
+            this.desktopSidebarWidth = this.clampSidebarWidth(startWidth + delta);
+        };
+        const onUp = () => {
+            this.isResizingSidebar = false;
+            document.body.style.userSelect = prevUserSelect;
+            document.body.style.cursor = prevCursor;
+            try {
+                localStorage.setItem('dm_sidebar_width', String(this.desktopSidebarWidth));
+            } catch (e) {}
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+    },
     activeModal: <?php echo \Illuminate\Support\Js::from(session('workspace_exit_target') ? 'modal-exit-verification' : (request()->query('open') === 'friends' ? 'modal-friend' : null))->toHtml() ?>,
     workspaceExitGroupId: <?php echo \Illuminate\Support\Js::from(
         isset($group, $userRole) && $userRole === 'admin'
@@ -658,11 +727,14 @@
     viewProfileData: null,
     viewProfileLoading: false,
     viewProfileError: '',
+    toastTimer: null,
     triggerToast(msg, type = 'info') {
+        if (!msg) return;
         this.toastMessage = msg;
         this.toastType = type;
         this.showToast = true;
-        setTimeout(() => { this.showToast = false; }, 4000);
+        if (this.toastTimer) clearTimeout(this.toastTimer);
+        this.toastTimer = setTimeout(() => { this.showToast = false; }, 4000);
     },
     openUserProfile(userId) {
         if (!userId) return;
@@ -727,6 +799,66 @@
         this.globalUnlockModal.error = '';
         this.globalUnlockModal.isSubmitting = false;
     },
+    submitGlobalUnlock(event) {
+        const form = event.target;
+        const passwordInput = form.elements.password;
+        this.globalUnlockModal.error = '';
+        this.globalUnlockModal.isSubmitting = true;
+
+        const formData = new FormData(form);
+        const action = this.globalUnlockModal.actionUrl || form.action;
+
+        fetch(action, {
+            method: 'POST',
+            body: formData,
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || ''
+            }
+        })
+        .then(async response => {
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const validationError = Object.values(result.errors || {}).flat()[0];
+                const msg = result.message || validationError || 'Password salah. Silakan coba kembali.';
+                throw new Error(msg);
+            }
+            return result;
+        })
+        .then(result => {
+            this.globalUnlockModal.isSubmitting = false;
+            this.globalUnlockModal.show = false;
+            if (passwordInput) passwordInput.value = '';
+
+            this.triggerToast(result.message || 'Ruang kerja berhasil dibuka.', 'success');
+
+            const redirectUrl = result.redirect || this.globalUnlockModal.redirectTo || window.location.href;
+            setTimeout(() => {
+                try {
+                    const targetUrl = new URL(redirectUrl, window.location.origin);
+                    const currentUrl = new URL(window.location.href);
+                    if (targetUrl.pathname === currentUrl.pathname && targetUrl.search === currentUrl.search) {
+                        window.location.reload();
+                    } else {
+                        window.location.href = redirectUrl;
+                    }
+                } catch (e) {
+                    window.location.href = redirectUrl;
+                }
+            }, 300);
+        })
+        .catch(error => {
+            this.globalUnlockModal.isSubmitting = false;
+            if (passwordInput) {
+                passwordInput.value = '';
+                this.$nextTick(() => passwordInput.focus());
+            }
+            const errorMsg = error.message || 'Password salah. Silakan coba kembali.';
+            this.globalUnlockModal.error = errorMsg;
+            this.triggerToast(errorMsg, 'error');
+        });
+    },
     globalInitiateModal: {
         show: false,
         isSubmitting: false,
@@ -756,6 +888,44 @@
     closeWorkspacePasswordModal() {
         this.workspacePasswordModal.show = false;
         this.workspacePasswordModal.isSubmitting = false;
+    },
+    submitWorkspacePassword(event) {
+        const form = event.target;
+        this.workspacePasswordModal.isSubmitting = true;
+
+        const formData = new FormData(form);
+        const action = this.workspacePasswordModal.actionUrl || form.action;
+
+        fetch(action, {
+            method: 'POST',
+            body: formData,
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || ''
+            }
+        })
+        .then(async response => {
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const validationError = Object.values(result.errors || {}).flat()[0];
+                const msg = result.message || validationError || 'Gagal menyimpan password workspace.';
+                throw new Error(msg);
+            }
+            return result;
+        })
+        .then(result => {
+            this.workspacePasswordModal.isSubmitting = false;
+            this.workspacePasswordModal.show = false;
+            form.reset();
+
+            this.triggerToast(result.message || 'Password workspace berhasil diperbarui.', 'success');
+        })
+        .catch(error => {
+            this.workspacePasswordModal.isSubmitting = false;
+            const errorMsg = error.message || 'Gagal menyimpan password workspace.';
+            this.triggerToast(errorMsg, 'error');
+        });
     },
     globalConfirmModal: { show: false, action: '', method: 'POST', title: '', message: '', submitLabel: 'Konfirmasi', danger: false },
     openGlobalConfirmModal(detail = {}) {
@@ -793,6 +963,7 @@
    x-init="
        <?php if(session('error')): ?> exitErrorMessage = <?php echo \Illuminate\Support\Js::from(session('error'))->toHtml() ?>; <?php endif; ?>
        initWorkspaceHistory();
+       initSidebarPreferences();
    ">
 
     <!-- Flash message triggers -->
@@ -817,12 +988,20 @@
          class="fixed inset-0 bg-slate-900/80 z-40 lg:hidden"
          @click="mobileSidebarOpen = false" x-cloak></div>
 
-    <!-- SIDEBAR KIRI (Navy Blue with Gentle Gradient) -->
-    <aside :class="mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'" 
-           class="fixed inset-y-0 left-0 z-50 w-72 sidebar-navy-gradient text-white transition-transform duration-250 ease-in-out lg:static lg:translate-x-0 flex flex-col border-r border-[#1D3A63] shadow-md">
+    <!-- SIDEBAR KIRI (Navy Blue with Gentle Gradient, Resizable & Collapsible on Desktop) -->
+    <aside :class="[
+               mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full',
+               isResizingSidebar ? 'transition-none' : 'transition-all duration-200 ease-in-out'
+           ]"
+           :style="isDesktopViewport
+               ? (desktopSidebarCollapsed
+                   ? 'width: 0px; min-width: 0px; overflow: hidden; border-right-width: 0;'
+                   : 'width: ' + desktopSidebarWidth + 'px;')
+               : ''"
+           class="fixed inset-y-0 left-0 z-50 w-72 sidebar-navy-gradient text-white lg:static lg:translate-x-0 lg:shrink-0 flex flex-col border-r border-[#1D3A63] shadow-md relative">
         
         <!-- Header Brand -->
-        <div class="h-20 flex items-center px-6 gap-3.5 border-b border-white/10 bg-white/5">
+        <div class="h-20 flex items-center px-5 gap-3 border-b border-white/10 bg-white/5 shrink-0">
             <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-[#315E91] to-[#173052] border border-white/20 flex items-center justify-center shadow-xs text-white font-black text-xl tracking-wider shrink-0">
                 <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
@@ -834,6 +1013,18 @@
                 </span>
                 <p class="text-xs text-sky-200/80 font-medium whitespace-nowrap">Spreadsheet Kolaboratif</p>
             </div>
+        </div>
+
+        <!-- Desktop Resize Drag Handle (Right Edge) -->
+        <div x-show="isDesktopViewport && !desktopSidebarCollapsed"
+             @pointerdown.prevent="startSidebarResize($event)"
+             @dblclick="resetSidebarWidth()"
+             role="separator"
+             aria-orientation="vertical"
+             aria-label="Ubah lebar sidebar navigasi"
+             title="Geser untuk ubah lebar navigasi (klik 2x untuk reset)"
+             class="hidden lg:flex items-center justify-center w-1.5 cursor-col-resize absolute inset-y-0 right-0 z-30 group hover:bg-sky-400/50 active:bg-sky-400 transition-colors">
+            <span class="w-0.5 h-8 rounded-full bg-white/25 group-hover:bg-white/80 transition-colors"></span>
         </div>
 
         <!-- Sidebar Navigation -->
@@ -943,14 +1134,17 @@
                                             </button>
                                         <?php elseif(Auth::user()->isAdmin() && !$opYear->isUnlockedForUser(Auth::id())): ?>
                                             <button type="button"
-                                                    @click="$dispatch('open-workspace-unlock', { year: <?php echo e($opYear->year); ?>, title: 'Ruang Kerja <?php echo e($opYear->year); ?>', actionUrl: '<?php echo e(route('company.year.unlock', $opYear->year)); ?>', redirectTo: '<?php echo e(route('company.workspace', [$opYear->year, $mWork->month])); ?>' })"
+                                                    @click="$dispatch('open-workspace-unlock', { year: <?php echo e($opYear->year); ?>, title: 'Ruang Kerja <?php echo e($opYear->year); ?>', actionUrl: '<?php echo e(route('company.year.unlock', $opYear->year)); ?>', redirectTo: '<?php echo e(route('company.month', [$opYear->year, $mWork->month])); ?>' })"
                                                     title="Buka <?php echo e($mWork->name); ?> <?php echo e($opYear->year); ?>"
                                                     class="px-2 py-1.5 text-center rounded-lg text-[11px] font-semibold transition-colors truncate text-slate-300 bg-white/5 hover:bg-white/15 hover:text-white">
                                                 <?php echo e(substr($mWork->name, 0, 3)); ?>
 
                                             </button>
                                         <?php else: ?>
-                                        <a href="<?php echo e(route('group.workspace', $mWork->group_id)); ?>"
+                                        <?php
+                                            $isActiveMonth = $isActiveMonth || (request()->routeIs('company.month', 'payroll.workspace') && (int) request()->route('year') === (int) $opYear->year && (int) request()->route('month') === (int) $mWork->month);
+                                        ?>
+                                        <a href="<?php echo e(route('company.month', [$opYear->year, $mWork->month])); ?>"
                                            title="<?php echo e($mWork->name); ?> <?php echo e($opYear->year); ?>"
                                            class="px-2 py-1.5 text-center rounded-lg text-[11px] font-semibold transition-all duration-150 truncate <?php echo e($isActiveMonth ? 'bg-[#315E91] text-white shadow-xs' : 'text-slate-300 bg-white/5 hover:bg-white/15 hover:text-white'); ?>">
                                             <?php echo e(substr($mWork->name, 0, 3)); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($opYear->is_archived): ?> 🔒<?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
@@ -1035,10 +1229,23 @@
         
         <!-- TOPBAR -->
         <header class="h-16 navbar-glass px-4 sm:px-6 flex items-center justify-between sticky top-0 z-[100] shrink-0">
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-2.5 sm:gap-3">
                 <!-- Mobile sidebar toggle -->
-                <button @click="mobileSidebarOpen = !mobileSidebarOpen" class="lg:hidden p-2 rounded-xl text-[#526780] hover:bg-[#F5F7FA]">
+                <button @click="mobileSidebarOpen = !mobileSidebarOpen" class="lg:hidden p-2 rounded-xl text-[#526780] hover:bg-[#F5F7FA]" aria-label="Buka navigasi">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                </button>
+
+                <!-- Desktop sidebar toggle -->
+                <button type="button"
+                        @click="toggleDesktopSidebar()"
+                        :title="desktopSidebarCollapsed ? 'Tampilkan Navigasi' : 'Perkecil / Tutup Navigasi'"
+                        aria-label="Toggle navigasi desktop"
+                        class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors"
+                        :class="desktopSidebarCollapsed ? 'bg-[#142B4A] text-white border-[#142B4A] hover:bg-[#1D3A63] shadow-xs' : 'bg-[#F5F7FA] text-[#526780] border-[#E5EAF0] hover:text-[#142B4A] hover:bg-slate-100'">
+                    <svg class="w-4 h-4 transition-transform duration-200" :class="desktopSidebarCollapsed ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"></path>
+                    </svg>
+                    <span x-show="desktopSidebarCollapsed" x-cloak>Navigasi</span>
                 </button>
 
                 <!-- Breadcrumb / Active Workspace Indicator -->
@@ -1048,6 +1255,11 @@
                         <div class="flex items-center gap-2 bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] px-3 py-1 rounded-full font-bold">
                             <span class="w-2 h-2 rounded-full bg-[#142B4A] animate-pulse"></span>
                             <span><?php echo e($group->name); ?></span>
+                        </div>
+                    <?php elseif(!empty($workspaceHeading)): ?>
+                        <div class="flex items-center gap-2 bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] px-3 py-1 rounded-full font-bold">
+                            <span class="w-2 h-2 rounded-full bg-[#142B4A] animate-pulse"></span>
+                            <span><?php echo e($workspaceHeading); ?></span>
                         </div>
                     <?php else: ?>
                         <span class="font-bold text-[#263445]">Dasbor Dokumen &amp; Spreadsheet</span>
@@ -1237,8 +1449,8 @@
                     <span class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-bold text-[10px] uppercase tracking-wider">
                         Konfigurasi Diperlukan
                     </span>
-                    <h3 class="text-base font-bold text-[#263445] mt-2" x-text="'Password ' + (globalNoPasswordModal.title || 'Ruang Kerja') + ' Belum Diatur'">
-                        Password Ruang Kerja Belum Diatur
+                    <h3 class="text-base font-bold text-[#263445] mt-2" x-text="'Password ' + (globalNoPasswordModal.title || 'Workspace') + ' Belum Diatur'">
+                        Password Workspace Belum Diatur
                     </h3>
                     <p class="text-xs text-[#7B8794] mt-2 leading-relaxed">
                         Owner perlu mengatur kata sandi untuk ruang kerja ini sebelum Admin dapat membuka atau mengakses lembar kerja operasional. Silakan hubungi Owner untuk mengonfigurasinya.
@@ -1657,7 +1869,7 @@
                     </button>
                 </div>
 
-                <form :action="globalUnlockModal.actionUrl" method="POST" class="space-y-4" @submit="globalUnlockModal.isSubmitting = true">
+                <form :action="globalUnlockModal.actionUrl" method="POST" class="space-y-4" @submit.prevent="submitGlobalUnlock($event)">
                     <?php echo csrf_field(); ?>
                     <template x-if="globalUnlockModal.sheetId">
                         <input type="hidden" name="sheet_id" :value="globalUnlockModal.sheetId">
@@ -1714,7 +1926,7 @@
                     <div><h3 class="text-base font-bold text-[#263445]" x-text="'Pengaturan Password Ruang Kerja ' + workspacePasswordModal.year"></h3><p class="mt-0.5 text-[11px] text-[#7B8794]">Akses Admin dikendalikan oleh konfigurasi ini.</p></div>
                     <button type="button" @click="closeWorkspacePasswordModal()" class="w-8 h-8 rounded-lg text-lg text-[#7B8794] hover:bg-slate-100">&times;</button>
                 </div>
-                <form :action="workspacePasswordModal.actionUrl" method="POST" class="space-y-4 pt-5" @submit="workspacePasswordModal.isSubmitting = true">
+                <form :action="workspacePasswordModal.actionUrl" method="POST" class="space-y-4 pt-5" @submit.prevent="submitWorkspacePassword($event)">
                     <?php echo csrf_field(); ?>
                     <div class="rounded-xl border border-amber-200 bg-[#FEF3C7] p-3 text-xs leading-relaxed text-[#b45309]">Password baru akan membatalkan sesi Admin yang aktif. Kosongkan kedua kolom untuk menghapus konfigurasi password.</div>
                     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($errors->any()): ?><div class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700"><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $errors->all(); $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $error): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?><p><?php echo e($error); ?></p><?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?></div><?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>

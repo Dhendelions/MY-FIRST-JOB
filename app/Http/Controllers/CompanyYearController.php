@@ -135,58 +135,79 @@ class CompanyYearController extends Controller
     }
 
     /**
-     * Company Analytics: Centralized company analysis module with 4 sub-modules:
-     * 1. Overview
-     * 2. Financial Analytics
-     * 3. Operational Analytics
-     * 4. Yearly Comparison
+     * Company Analytics: Centralized company analysis module with 5 sub-modules:
+     * 1. Overview (Ringkasan)
+     * 2. Financial Analytics (Analitik Keuangan)
+     * 3. Operational Analytics (Analitik Operasional)
+     * 4. Payroll Analytics (Analitik Payroll)
+     * 5. Yearly Comparison (Komparasi Tahunan)
      *
-     * Strictly restricted to Owner accounts.
+     * Strictly restricted to active Owner accounts (verified authoritatively from DB).
      */
     public function analytics(Request $request)
     {
-        $user = Auth::user();
-        if (!$user || !$user->isOwner()) {
+        $user = $request->user();
+        if ($user) {
+            $user->refresh();
+        }
+        if (!$user || !$user->isOwner() || !$user->isActive()) {
             abort(403, 'Akses ditolak: Hanya Owner yang memiliki wewenang untuk mengakses Company Analytics.');
         }
 
         $activeTab = $request->query('tab', 'overview');
-        $validTabs = ['overview', 'financial', 'operational', 'comparison'];
-        if (!in_array($activeTab, $validTabs)) {
+        $validTabs = ['overview', 'financial', 'operational', 'payroll', 'comparison'];
+        if (!in_array($activeTab, $validTabs, true)) {
             $activeTab = 'overview';
         }
 
         $selectedYearVal = $request->has('year') ? (int) $request->query('year') : null;
-        $overviewData = $this->analyticsService->getCompanyOverview($selectedYearVal);
+        $monthRaw = $request->query('month');
+        $selectedMonth = (is_numeric($monthRaw) && (int) $monthRaw >= 1 && (int) $monthRaw <= 12)
+            ? (int) $monthRaw
+            : null;
+
+        $overviewData = $this->analyticsService->getCompanyOverview($selectedYearVal, $selectedMonth, $user);
 
         $allYears = $overviewData['all_years'];
         $selectedYear = $overviewData['selected_year'];
 
-        // Detail data based on active tab
+        // Detail data loaded strictly for the active tab (memoized in-service to avoid repeated aggregation)
         $financialData = null;
         $operationalData = null;
+        $payrollData = null;
         $comparisonData = null;
 
         if ($selectedYear) {
             if ($activeTab === 'financial' || $activeTab === 'overview') {
-                $financialData = $this->analyticsService->getFinancialAnalytics($selectedYear);
+                $financialData = $this->analyticsService->getFinancialAnalytics($selectedYear, $selectedMonth);
             }
             if ($activeTab === 'operational' || $activeTab === 'overview') {
-                $operationalData = $this->analyticsService->getOperationalAnalytics($selectedYear);
+                $operationalData = $this->analyticsService->getOperationalAnalytics($selectedYear, $selectedMonth);
+            }
+            if ($activeTab === 'payroll') {
+                $payrollData = $this->analyticsService->getPayrollAnalytics($selectedYear, $selectedMonth, $user);
             }
         }
 
         if ($activeTab === 'comparison') {
-            $comparisonData = $this->analyticsService->getYearlyComparison();
+            $comparisonData = $this->analyticsService->getYearlyComparison($user);
         }
+
+        $monthOptions = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
 
         if ($request->wantsJson()) {
             return response()->json([
                 'status' => 'success',
                 'active_tab' => $activeTab,
+                'selected_month' => $selectedMonth,
                 'overview' => $overviewData,
                 'financial' => $financialData,
                 'operational' => $operationalData,
+                'payroll' => $payrollData,
                 'comparison' => $comparisonData,
             ]);
         }
@@ -196,25 +217,31 @@ class CompanyYearController extends Controller
             'activeTab',
             'allYears',
             'selectedYear',
+            'selectedMonth',
+            'monthOptions',
             'overviewData',
             'financialData',
             'operationalData',
+            'payrollData',
             'comparisonData'
         ));
     }
 
     /**
      * Yearly Comparison endpoint (also accessible directly via URL /company/yearly-comparison).
-     * Strictly restricted to Owner accounts.
+     * Strictly restricted to active Owner accounts (verified authoritatively from DB).
      */
     public function yearlyComparison(Request $request)
     {
-        $user = Auth::user();
-        if (!$user || !$user->isOwner()) {
+        $user = $request->user();
+        if ($user) {
+            $user->refresh();
+        }
+        if (!$user || !$user->isOwner() || !$user->isActive()) {
             abort(403, 'Akses ditolak: Hanya Owner yang memiliki wewenang untuk mengakses Perbandingan Tahunan.');
         }
 
-        $comparisonData = $this->analyticsService->getYearlyComparison();
+        $comparisonData = $this->analyticsService->getYearlyComparison($user);
         $allYears = $comparisonData['all_years'];
         $comparisonList = $comparisonData['comparison'];
 
@@ -246,6 +273,66 @@ class CompanyYearController extends Controller
         $isUnlocked = !$requiresPasswordConfiguration && $operationalYear->isUnlockedForUser($user?->id);
 
         return view('company.year', compact('operationalYear', 'isUnlocked', 'user', 'requiresPasswordConfiguration'));
+    }
+
+    /**
+     * Monthly Spreadsheet Selection Page (/company/year/{year}/month/{month}).
+     * Displays two main balanced cards: Analisa (blue) and Payroll (subtle green).
+     */
+    public function showMonth(Request $request, int $year, int $month)
+    {
+        $operationalYear = OperationalYear::where('year', $year)->firstOrFail();
+        $user = Auth::user();
+
+        abort_if(
+            $user->isAdmin() && (\App\Services\WorkspaceSecurityService::isYearArchived($year) || $operationalYear->isArchived()),
+            403,
+            'Workspace tahun ini telah diarsipkan dan tidak dapat diakses oleh Admin.'
+        );
+
+        if ($user->isAdmin() && !$operationalYear->hasPassword()) {
+            return redirect()->route('company.year', $operationalYear->year);
+        }
+
+        if ($user->isAdmin() && !$operationalYear->isUnlockedForUser($user->id)) {
+            return redirect()->route('company.year', $operationalYear->year);
+        }
+
+        $monthlyWorkspace = \App\Models\MonthlyWorkspace::with(['group.sheets'])
+            ->where('year_id', $operationalYear->id)
+            ->where('month', $month)
+            ->firstOrFail();
+
+        $group = $monthlyWorkspace->group;
+        $userRole = $group->getMemberRole($user->id) ?? ($user->isOwner() ? 'owner' : 'admin');
+        $analisaSheets = $group->sheets->filter(fn ($s) => !$s->isRestrictedForRole($userRole))->values();
+
+        $lastAnalisaActivity = \App\Models\SpreadsheetActivity::with('user')
+            ->where('group_id', $group->id)
+            ->latest('committed_at')
+            ->first();
+
+        $payrollPeriod = null;
+        $lastPayrollActivity = null;
+        if ($user->isOwner()) {
+            $payrollPeriod = $monthlyWorkspace->payrollPeriod
+                ?? app(\App\Services\PayrollWorkspaceInitializer::class)->initializePeriod($monthlyWorkspace);
+
+            $lastPayrollActivity = \App\Models\PayrollAuditLog::where('payroll_period_id', $payrollPeriod->id)
+                ->latest('created_at')
+                ->first();
+        }
+
+        return view('company.month', compact(
+            'operationalYear',
+            'monthlyWorkspace',
+            'group',
+            'user',
+            'analisaSheets',
+            'lastAnalisaActivity',
+            'payrollPeriod',
+            'lastPayrollActivity'
+        ));
     }
 
     /**
@@ -321,6 +408,11 @@ class CompanyYearController extends Controller
             return url($path) . (parse_url($candidate, PHP_URL_QUERY) ? '?' . parse_url($candidate, PHP_URL_QUERY) : '');
         }
 
+        $expectedMonthPrefix = '/company/year/' . $year->year . '/month/';
+        if (str_starts_with($path, $expectedMonthPrefix)) {
+            return url($path) . (parse_url($candidate, PHP_URL_QUERY) ? '?' . parse_url($candidate, PHP_URL_QUERY) : '');
+        }
+
         // Support /groups/{group}/workspace redirect when group belongs to this operational year
         if (preg_match('#^/groups/(\d+)/workspace#', $path, $matches)) {
             $groupId = (int) $matches[1];
@@ -375,19 +467,19 @@ class CompanyYearController extends Controller
                 'configured_by' => $user->name,
             ], $user);
 
-            $message = "Password workspace tahun {$year} berhasil disimpan.";
+            $message = "Password workspace berhasil diperbarui.";
         }
 
         if ($request->wantsJson()) {
             return response()->json([
                 'status' => 'success',
                 'message' => $message,
+                'has_password' => $operationalYear->hasPassword(),
+                'password_version' => $operationalYear->password_version,
             ]);
         }
 
-        return back()
-            ->with('success', $message)
-            ->with('open_workspace_password_modal', true);
+        return back()->with('success', $message);
     }
 
     /**

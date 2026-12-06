@@ -21,7 +21,44 @@ class ActivityLogger
         'secret',
         'api_key',
         'auth_token',
+        'base_salary',
+        'reference_base_salary',
+        'net_salary',
+        'gross_salary',
+        'thr_amount',
+        'paid_wage',
+        'pending_wage',
+        'total_payable_wage',
+        'total_gross_wage',
+        'difference_wage',
+        'wage_rupiah',
+        'bonus',
+        'staff_allowance',
+        'daily_allowance',
+        'fixed_allowance',
     ];
+
+    /**
+     * Record a sensitive Payroll action in the company activity log without exposing
+     * confidential salary, wage, bonus, or THR monetary amounts.
+     */
+    public static function logPayrollAction(
+        string $action,
+        string $description,
+        ?Model $resource = null,
+        array $metadata = [],
+        ?User $actor = null
+    ): CompanyActivityLog {
+        $safeMetadata = [];
+        $allowedKeys = ['year', 'month', 'period_id', 'employee_id', 'employee_name', 'changed_fields', 'payment_status', 'count', 'format', 'worker_name', 'day_number', 'resource_type', 'resource_id'];
+        foreach ($allowedKeys as $k) {
+            if (array_key_exists($k, $metadata)) {
+                $safeMetadata[$k] = $metadata[$k];
+            }
+        }
+
+        return static::log($action, $description, $resource, $safeMetadata, $actor);
+    }
 
     /**
      * Log a company activity event.

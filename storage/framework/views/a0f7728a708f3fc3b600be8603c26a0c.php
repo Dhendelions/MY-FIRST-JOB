@@ -100,10 +100,53 @@
                    class="formula-bar-input w-full h-7 px-2.5 text-xs text-slate-800 font-sans focus:outline-none focus:bg-sky-50/30 rounded border border-transparent focus:border-sky-300 transition-colors">
         </div>
 
-        <!-- Auto-save Status Badge -->
-        <div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60 shrink-0">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span wire:loading wire:target="updateCell,finishCellEdit,pasteTsvData,formatCell">Menyimpan</span>
+        <?php
+            $analisaMonthlyWs = $sheet?->monthlyWorkspace ?? $sheet?->group?->monthlyWorkspace;
+            $analisaYearModel = $analisaMonthlyWs?->year ?? $sheet?->group?->operationalYearModel();
+            $payrollSwitchUrl = (Auth::user()?->isOwner() && $analisaMonthlyWs && $analisaYearModel)
+                ? route('payroll.workspace', [$analisaYearModel->year, $analisaMonthlyWs->month, 'absensi'])
+                : null;
+            $canBackupWorkspace = $sheet && $sheet->group && in_array($sheet->group->getMemberRole(Auth::id()), ['leader', 'admin'], true);
+        ?>
+
+        <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($payrollSwitchUrl): ?>
+            <a href="<?php echo e($payrollSwitchUrl); ?>"
+               @click.prevent="navigateToWorkspace($el.href)"
+               class="px-2.5 py-1 rounded-lg bg-[#142B4A] hover:bg-[#1D3A63] text-white text-[11px] font-semibold flex items-center gap-1.5 transition-colors shrink-0 shadow-2xs"
+               title="Pindah ke Workspace Payroll">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                </svg>
+                <span>Payroll</span>
+            </a>
+        <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+
+        <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($canBackupWorkspace): ?>
+            <button type="button"
+                    @click="$dispatch('open-backup-workspace')"
+                    class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold flex items-center gap-1.5 transition-colors shrink-0"
+                    title="Backup Seluruh Spreadsheet (.xlsx)">
+                <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                </svg>
+                <span>Backup Spreadsheet</span>
+            </button>
+        <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+
+        <!-- Auto-save Status Badge (Memproses... -> Tersimpan) -->
+        <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border shrink-0 transition-colors"
+             :class="{
+                'bg-amber-50 text-amber-700 border-amber-200': saveStatus === 'Memproses...',
+                'bg-rose-50 text-rose-700 border-rose-200': saveStatus === 'Gagal menyimpan',
+                'bg-emerald-50 text-emerald-700 border-emerald-200/60': saveStatus !== 'Memproses...' && saveStatus !== 'Gagal menyimpan'
+             }">
+            <span class="w-1.5 h-1.5 rounded-full"
+                  :class="{
+                    'bg-amber-500 animate-pulse': saveStatus === 'Memproses...',
+                    'bg-rose-500': saveStatus === 'Gagal menyimpan',
+                    'bg-emerald-500': saveStatus !== 'Memproses...' && saveStatus !== 'Gagal menyimpan'
+                  }"></span>
+            <span wire:loading wire:target="updateCell,finishCellEdit,pasteTsvData,formatCell">Memproses...</span>
             <span wire:loading.remove wire:target="updateCell,finishCellEdit,pasteTsvData,formatCell" x-text="saveStatus">Tersimpan</span>
         </div>
     </div>
@@ -454,10 +497,6 @@
                     title="Tambah Lembar Baru">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
             </button>
-        </div>
-
-        <div class="text-[11px] text-slate-400 hidden sm:block">
-            Navigasi: <kbd class="px-1 py-0.5 bg-slate-200 rounded text-slate-700 font-mono">Tab</kbd> / <kbd class="px-1 py-0.5 bg-slate-200 rounded text-slate-700 font-mono">Enter</kbd> / <kbd class="px-1 py-0.5 bg-slate-200 rounded text-slate-700 font-mono">&uarr;&darr;&larr;&rarr;</kbd>
         </div>
     </div>
 

@@ -64,7 +64,7 @@ class EnsureWorkspaceAccess
             // not a data endpoint. Send it to the canonical year gate so the
             // global password/configuration modal can be shown. All sheet/API
             // endpoints remain hard 403 protected below.
-            if ($request->route()?->getName() === 'company.workspace') {
+            if (in_array($request->route()?->getName(), ['company.workspace', 'company.month'], true)) {
                 $year = $group->operationalYearModel();
                 if ($year) {
                     return redirect()->route('company.year', $year->year);

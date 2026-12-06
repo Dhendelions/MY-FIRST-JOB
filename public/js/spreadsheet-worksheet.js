@@ -428,7 +428,7 @@ window.spreadsheetWorksheet = function($wire) {
                 const detail = e.detail;
                 if (!detail) return;
                 if (detail.saveTime) {
-                    this.saveStatus = 'Tersimpan ' + detail.saveTime;
+                    this.saveStatus = 'Tersimpan';
                 }
 
                 // Update version of the primary saved cell
@@ -917,7 +917,7 @@ window.spreadsheetWorksheet = function($wire) {
         },
 
         saveCellToServer(coord, rowId, colId, rowOrder, colOrder, newValue) {
-            this.saveStatus = 'Menyimpan...';
+            this.saveStatus = 'Memproses...';
             delete this.failedCellSaves[coord];
             const queue = this.cellSaveQueues[coord] || { running: false, pending: null, waiters: [], debounceTimer: null };
             // Coalesce rapid commits to the same cell. This mirrors normal
@@ -973,7 +973,7 @@ window.spreadsheetWorksheet = function($wire) {
 
             Promise.resolve(save)
                 .then(() => {
-                    this.saveStatus = 'Tersimpan ' + this.formatCurrentTime();
+                    this.saveStatus = 'Tersimpan';
                     delete this.failedCellSaves[coord];
                 })
                 .catch((err) => {
@@ -1067,15 +1067,36 @@ window.spreadsheetWorksheet = function($wire) {
                     this.drainCellSaveQueue(coord);
                 }
             });
-            const pendingSaves = Object.entries(this.cellSaveQueues).map(([, queue]) => new Promise(resolve => {
-                queue.waiters.push(resolve);
-            }));
+            const pendingSaves = Object.entries(this.cellSaveQueues)
+                .filter(([, queue]) => queue.running || queue.pending)
+                .map(([, queue]) => new Promise(resolve => {
+                    queue.waiters.push(resolve);
+                }));
 
             await Promise.all(pendingSaves);
 
             if (Object.keys(this.failedCellSaves).length > 0) {
                 throw new Error('Ada perubahan yang belum berhasil disimpan.');
             }
+        },
+
+        async navigateToWorkspace(url) {
+            if (!url) return;
+            try {
+                if (this.editingCell && typeof this.finishEditCell === 'function') {
+                    const editingInput = document.getElementById('cell-' + this.editingCell);
+                    if (editingInput) {
+                        editingInput.blur();
+                    }
+                }
+                if (this.activeFormula !== this.originalFormulaValue && !this.commitFormulaBar()) {
+                    return;
+                }
+                await this.waitForPendingCellSaves();
+            } catch (err) {
+                console.error('Flush before navigation failed', err);
+            }
+            window.location.href = url;
         },
 
         requestSheetSwitch(sheetId, url, historyMode = 'push') {
@@ -1368,9 +1389,9 @@ window.spreadsheetWorksheet = function($wire) {
             let text = (event.clipboardData || window.clipboardData).getData('text');
             if (text && (text.includes('\t') || text.includes('\n'))) {
                 event.preventDefault();
-                this.saveStatus = 'Menyimpan...';
+                this.saveStatus = 'Memproses...';
                 $wire.pasteTsvData(rowId, colId, text).then(() => {
-                    this.saveStatus = 'Tersimpan ' + this.formatCurrentTime();
+                    this.saveStatus = 'Tersimpan';
                     this.$nextTick(() => {
                         this.initCellsMap();
                     });

@@ -174,7 +174,7 @@ class EnsureWorkspaceAdminReauthentication
             return SpreadsheetSheet::with('group')->find((int) $sheetId)?->group;
         }
 
-        if ($route?->getName() === 'company.workspace') {
+        if (in_array($route?->getName(), ['company.workspace', 'company.month'], true)) {
             $year = (int) $route->parameter('year');
             $month = (int) $route->parameter('month');
             $opYear = OperationalYear::where('year', $year)->first();
