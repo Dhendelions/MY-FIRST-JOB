@@ -39,7 +39,7 @@
                     </h1>
                     <p class="text-xs sm:text-sm text-[#7B8794] mt-0.5">
                         <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($user->isOwner()): ?>
-                            Silakan pilih ruang kerja pembukuan Analisa atau modul Payroll untuk bulan operasional ini.
+                            Silakan pilih ruang kerja pembukuan Analisa, Payroll, atau Uang Makan untuk bulan operasional ini.
                         <?php else: ?>
                             Silakan buka ruang kerja pembukuan Analisa untuk bulan operasional ini.
                         <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
@@ -58,7 +58,7 @@
     </div>
 
     <!-- Main Category Cards -->
-    <div class="grid grid-cols-1 <?php echo e($user->isOwner() ? 'lg:grid-cols-2' : ''); ?> gap-6">
+    <div class="grid grid-cols-1 <?php echo e($user->isOwner() ? 'lg:grid-cols-3' : 'lg:grid-cols-2'); ?> gap-6">
         <!-- CARD 1: ANALISA (Blue Identity) -->
         <div class="group rounded-2xl bg-white border border-[#E5EAF0] hover:border-[#315E91]/40 shadow-xs hover:shadow-card-hover transition-all duration-200 flex flex-col justify-between p-6 sm:p-7">
             <div class="space-y-5">
@@ -181,6 +181,41 @@
             </div>
         </div>
         <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+        <!-- CARD 3: UANG MAKAN -->
+        <div class="group rounded-2xl bg-white border border-[#E5EAF0] hover:border-amber-400/60 hover:shadow-card-hover shadow-xs transition-all duration-200 flex flex-col justify-between p-6 sm:p-7">
+            <div class="space-y-5">
+                <div class="flex items-start justify-between gap-4">
+                    <div class="flex items-center gap-3.5">
+                        <div class="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+                            <svg class="w-6 h-6 text-amber-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/>
+                            </svg>
+                        </div>
+                        <div>
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-amber-700">Kategori Pengeluaran</span>
+                            <h2 class="text-xl font-extrabold text-[#263445]">Uang Makan</h2>
+                        </div>
+                    </div>
+                    <span class="px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 font-mono shrink-0">
+                        10 Baris
+                    </span>
+                </div>
+                <p class="text-sm text-[#526780] leading-relaxed">
+                    Pencatatan pembelian kebutuhan makan dalam tabel spreadsheet bulanan.
+                </p>
+                <div class="flex flex-wrap gap-2">
+                    <span class="px-3 py-1 rounded-lg bg-amber-50 border border-amber-200/80 text-xs font-semibold text-amber-800">10 input</span>
+                    <span class="px-3 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-600">1 baris TOTAL</span>
+                </div>
+            </div>
+            <div class="pt-5 mt-6 border-t border-[#E5EAF0] flex items-center justify-end">
+                <a href="<?php echo e(route('meal-allowance.workspace', [$operationalYear->year, $monthlyWorkspace->month])); ?>"
+                   class="px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-xs shrink-0">
+                    <span>Buka Uang Makan</span>
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                </a>
+            </div>
+        </div>
     </div>
 </div>
 <?php $__env->stopSection(); ?>

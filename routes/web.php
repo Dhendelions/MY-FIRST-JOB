@@ -9,6 +9,7 @@ use App\Http\Controllers\CompanyYearController;
 use App\Http\Controllers\CompanyUserController;
 use App\Http\Controllers\CompanyActivityLogController;
 use App\Http\Controllers\PayrollController;
+use App\Http\Controllers\MealAllowanceController;
 use App\Http\Middleware\EnsureWorkspaceAdminReauthentication;
 use App\Http\Middleware\EnsureWorkspaceAccess;
 use App\Http\Middleware\EnsurePayrollOwner;
@@ -61,6 +62,10 @@ Route::middleware(['auth', EnsureWorkspaceAdminReauthentication::class, EnsureWo
         ->middleware(EnsurePayrollOwner::class)
         ->whereIn('sheet', ['absensi', 'borongan', 'payroll', 'thr'])
         ->name('payroll.workspace');
+    Route::get('/company/year/{year}/month/{month}/uang-makan', [MealAllowanceController::class, 'workspace'])
+        ->name('meal-allowance.workspace');
+    Route::get('/company/year/{year}/month/{month}/uang-makan/export-xlsx', [MealAllowanceController::class, 'exportXlsx'])
+        ->name('meal-allowance.export');
     Route::post('/company/year/{year}/unlock', [CompanyYearController::class, 'unlock'])->name('company.year.unlock');
     Route::post('/company/year/{year}/password', [CompanyYearController::class, 'setPassword'])->name('company.year.password');
     Route::post('/company/years', [CompanyYearController::class, 'store'])->name('company.years.store');

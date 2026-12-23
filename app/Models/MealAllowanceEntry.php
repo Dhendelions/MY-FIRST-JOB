@@ -1,0 +1,31 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class MealAllowanceEntry extends Model
+{
+    use HasFactory;
+
+    protected $fillable = [
+        'monthly_workspace_id',
+        'row_number',
+        'purchase_date',
+        'item_name',
+        'quantity_kg',
+        'price',
+    ];
+
+    protected $casts = [
+        'price' => 'decimal:2',
+        'row_number' => 'integer',
+    ];
+
+    public function monthlyWorkspace(): BelongsTo
+    {
+        return $this->belongsTo(MonthlyWorkspace::class);
+    }
+}

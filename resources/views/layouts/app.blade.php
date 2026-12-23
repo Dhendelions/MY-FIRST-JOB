@@ -1338,7 +1338,7 @@
         </header>
 
         <!-- MAIN VIEW AREA -->
-        <main class="flex-1 min-h-0 min-w-0 overflow-y-auto flex flex-col">
+        <main class="flex-1 min-h-0 min-w-0 {{ !empty($fullHeightMain) ? 'overflow-hidden' : 'overflow-y-auto' }} flex flex-col">
             {{ $slot ?? '' }}
             @yield('content')
         </main>

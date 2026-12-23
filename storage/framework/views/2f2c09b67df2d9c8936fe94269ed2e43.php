@@ -1343,7 +1343,7 @@
         </header>
 
         <!-- MAIN VIEW AREA -->
-        <main class="flex-1 min-h-0 min-w-0 overflow-y-auto flex flex-col">
+        <main class="flex-1 min-h-0 min-w-0 <?php echo e(!empty($fullHeightMain) ? 'overflow-hidden' : 'overflow-y-auto'); ?> flex flex-col">
             <?php echo e($slot ?? ''); ?>
 
             <?php echo $__env->yieldContent('content'); ?>
