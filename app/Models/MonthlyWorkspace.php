@@ -77,6 +77,11 @@ class MonthlyWorkspace extends Model
         return $this->hasMany(MealAllowanceEntry::class, 'monthly_workspace_id')->orderBy('row_number');
     }
 
+    public function mealAllowanceTables(): HasMany
+    {
+        return $this->hasMany(MealAllowanceTable::class, 'monthly_workspace_id')->orderBy('position');
+    }
+
     /**
      * Helper: Month name in Indonesian.
      */

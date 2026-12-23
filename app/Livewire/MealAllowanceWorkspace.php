@@ -3,8 +3,10 @@
 namespace App\Livewire;
 
 use App\Models\MealAllowanceEntry;
+use App\Models\MealAllowanceTable;
 use App\Models\MonthlyWorkspace;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -18,8 +20,10 @@ class MealAllowanceWorkspace extends Component
     #[Locked]
     public int $workspaceMonth = 0;
 
+    public array $tables = [];
     public array $rows = [];
     public bool $isLocked = false;
+    public float $total = 0;
 
     private ?MonthlyWorkspace $workspaceRecord = null;
 
@@ -44,28 +48,62 @@ class MealAllowanceWorkspace extends Component
         $workspace = $this->workspaceRecord ?? $this->authorizeWorkspace();
         $this->isLocked = (bool) $workspace->year?->is_archived;
 
-        $entries = MealAllowanceEntry::where('monthly_workspace_id', $workspace->id)
-            ->orderBy('row_number')
-            ->get()
-            ->keyBy('row_number');
+        $this->ensureInitialTable($workspace);
+        $this->tables = [];
+        foreach ($workspace->mealAllowanceTables()->with('entries')->get() as $table) {
+            $entries = $table->entries->keyBy('row_number');
+            $rows = [];
+            for ($rowNumber = 1; $rowNumber <= $table->row_count; $rowNumber++) {
+                $entry = $entries->get($rowNumber);
+                $rows[$rowNumber - 1] = [
+                    'row_number' => $rowNumber,
+                    'purchase_date' => (string) ($entry?->purchase_date ?? ''),
+                    'item_name' => (string) ($entry?->item_name ?? ''),
+                    'quantity_kg' => (string) ($entry?->quantity_kg ?? ''),
+                    'price' => $entry?->price !== null ? (string) $entry->price : '',
+                ];
+            }
 
-        $this->rows = [];
-        for ($rowNumber = 1; $rowNumber <= 10; $rowNumber++) {
-            $entry = $entries->get($rowNumber);
-            $this->rows[$rowNumber - 1] = [
-                'row_number' => $rowNumber,
-                'purchase_date' => (string) ($entry?->purchase_date ?? ''),
-                'item_name' => (string) ($entry?->item_name ?? ''),
-                'quantity_kg' => (string) ($entry?->quantity_kg ?? ''),
-                'price' => $entry?->price !== null ? (string) $entry->price : '',
+            $this->tables[] = [
+                'id' => $table->id,
+                'position' => $table->position,
+                'row_count' => $table->row_count,
+                'rows' => $rows,
+                'total' => (float) $entries->sum(fn (MealAllowanceEntry $entry) => (float) ($entry->price ?? 0)),
             ];
         }
-        $this->updateTotal($entries);
+
+        $this->rows = $this->tables[0]['rows'];
+        $this->total = $this->tables[0]['total'];
     }
 
-    public function saveCell(int $index, string $field, string $value): bool
+    public function addRow(?int $tableId = null): void
     {
-        abort_unless($index >= 0 && $index < 10, 404);
+        $workspace = $this->workspaceRecord ?? $this->authorizeWorkspace();
+        if ($workspace->year?->isArchived()) {
+            $this->isLocked = true;
+            $this->dispatch('toast', message: 'Periode telah diarsipkan dan bersifat hanya baca.', type: 'error');
+            return;
+        }
+
+        $lastTableIndex = array_key_last($this->tables);
+        abort_if($lastTableIndex === null, 404);
+        $tableId ??= (int) $this->tables[$lastTableIndex]['id'];
+        DB::transaction(function () use ($workspace, $tableId): void {
+            $table = MealAllowanceTable::where('monthly_workspace_id', $workspace->id)
+                ->whereKey($tableId)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $table->increment('row_count');
+        });
+
+        $this->loadRows();
+        $this->dispatch('toast', message: 'Tabel Uang Makan baru ditambahkan.', type: 'success');
+    }
+
+    public function saveCell(int $index, string $field, string $value, ?int $tableId = null): bool
+    {
+        abort_unless($index >= 0, 404);
         abort_unless(in_array($field, ['purchase_date', 'item_name', 'quantity_kg', 'price'], true), 404);
 
         $workspace = $this->workspaceRecord ?? $this->authorizeWorkspace();
@@ -75,9 +113,17 @@ class MealAllowanceWorkspace extends Component
             return false;
         }
 
+        $table = $tableId === null
+            ? $workspace->mealAllowanceTables()->firstOrFail()
+            : $workspace->mealAllowanceTables()->whereKey($tableId)->firstOrFail();
+        abort_unless($index < $table->row_count, 404);
+        $tableIndex = collect($this->tables)->search(fn (array $item) => (int) $item['id'] === $table->id);
+        abort_if($tableIndex === false, 404);
+
         $value = trim($value);
         $entry = MealAllowanceEntry::firstOrNew([
             'monthly_workspace_id' => $workspace->id,
+            'meal_allowance_table_id' => $table->id,
             'row_number' => $index + 1,
         ]);
         if ($value === '' && (!$entry->exists || $entry->{$field} === null)) {
@@ -126,13 +172,17 @@ class MealAllowanceWorkspace extends Component
             $entry->save();
         }
 
-        $this->rows[$index][$field] = match ($field) {
+        $this->tables[$tableIndex]['rows'][$index][$field] = match ($field) {
             'purchase_date' => (string) ($entry->purchase_date ?? ''),
             'item_name' => (string) ($entry->item_name ?? ''),
             'quantity_kg' => (string) ($entry->quantity_kg ?? ''),
             'price' => (string) ($entry->price ?? ''),
         };
-        $this->total = (float) MealAllowanceEntry::where('monthly_workspace_id', $workspace->id)->sum('price');
+        $this->tables[$tableIndex]['total'] = (float) MealAllowanceEntry::where('meal_allowance_table_id', $table->id)->sum('price');
+        if ($tableIndex === 0) {
+            $this->rows = $this->tables[$tableIndex]['rows'];
+            $this->total = $this->tables[$tableIndex]['total'];
+        }
         $this->resetValidation();
         $this->dispatch('toast', message: 'Data Uang Makan tersimpan.', type: 'success');
         return true;
@@ -162,12 +212,22 @@ class MealAllowanceWorkspace extends Component
         return $value;
     }
 
-    private function updateTotal($entries): void
+    private function ensureInitialTable(MonthlyWorkspace $workspace): void
     {
-        $this->total = (float) $entries->sum(fn (MealAllowanceEntry $entry) => (float) ($entry->price ?? 0));
-    }
+        if ($workspace->mealAllowanceTables()->exists()) {
+            return;
+        }
 
-    public float $total = 0;
+        DB::transaction(function () use ($workspace): void {
+            MonthlyWorkspace::query()->whereKey($workspace->id)->lockForUpdate()->firstOrFail();
+            if (!$workspace->mealAllowanceTables()->exists()) {
+                MealAllowanceTable::create([
+                    'monthly_workspace_id' => $workspace->id,
+                    'position' => 1,
+                ]);
+            }
+        });
+    }
 
     private function authorizeWorkspace(): MonthlyWorkspace
     {

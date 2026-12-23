@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Livewire\MealAllowanceWorkspace;
 use App\Models\FisheriesGroup;
 use App\Models\MealAllowanceEntry;
+use App\Models\MealAllowanceTable;
 use App\Models\MonthlyWorkspace;
 use App\Models\OperationalYear;
 use App\Models\User;
@@ -56,8 +57,11 @@ class MealAllowanceWorkspaceTest extends TestCase
             ->assertSee('JUMLAH/KG')
             ->assertSee('HARGA')
             ->assertSee('meal-row-number')
-            ->assertSee('meal-empty-cell-Z-26')
+            ->assertSee('data-meal-coordinate="D2"', false)
             ->assertSee('meal-total-main')
+            ->assertSet('tables.0.row_count', 10)
+            ->assertSet('tables.0.rows.9.row_number', 10)
+            ->assertSet('tables.0.total', 0.0)
             ->assertSee('position: sticky !important', false)
             ->assertSee('top: 24px', false)
             ->assertSee('meal-core-column')
@@ -67,6 +71,7 @@ class MealAllowanceWorkspaceTest extends TestCase
             ->assertSee('M3 10h18M3 14h18', false)
             ->assertSee('M17 9V7a2 2 0 00-2-2H5', false)
             ->assertSee('Backup Spreadsheet')
+            ->assertSee('TAMBAH BARIS')
             ->assertSee('x-model="activeValue"', false)
             ->call('saveCell', 0, 'item_name', '');
 
@@ -93,6 +98,30 @@ class MealAllowanceWorkspaceTest extends TestCase
             'purchase_date' => '23/12/2026',
             'quantity_kg' => '2,5 kg',
         ]);
+
+        $table = MealAllowanceTable::where('monthly_workspace_id', $workspace->id)->firstOrFail();
+        $component
+            ->call('addRow', $table->id)
+            ->assertSet('tables.0.row_count', 11)
+            ->assertSet('total', 12500.0)
+            ->assertSet('tables.0.rows.10.purchase_date', '')
+            ->call('saveCell', 10, 'price', '42000', $table->id)
+            ->assertSet('total', 54500.0)
+            ->call('addRow', $table->id)
+            ->assertSet('tables.0.row_count', 12)
+            ->assertSet('tables.0.rows.11.price', '')
+            ->assertSee('data-meal-coordinate="D13"', false);
+        $this->assertSame(1, substr_count($component->html(), 'TAMBAH BARIS'));
+        $this->assertDatabaseCount('meal_allowance_tables', 1);
+        $this->assertCount(12, $component->get('tables.0.rows'));
+
+        Livewire::test(MealAllowanceWorkspace::class, ['monthlyWorkspaceId' => $workspace->id])
+            ->assertSet('tables.0.total', 54500.0)
+            ->assertSet('tables.0.rows.0.purchase_date', '23/12/2026')
+            ->assertSet('tables.0.row_count', 12)
+            ->assertSet('tables.0.rows.10.price', '42000.00')
+            ->assertSet('tables.0.rows.11.price', '')
+            ->assertSet('total', 54500.0);
 
         $this->get(route('meal-allowance.export', [2027, 1]))
             ->assertOk()

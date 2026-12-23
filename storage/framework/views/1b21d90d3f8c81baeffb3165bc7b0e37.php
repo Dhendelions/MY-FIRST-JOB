@@ -6,16 +6,18 @@
         originalValue: 'TANGGAL',
         selectedIndex: null,
         selectedField: null,
+        selectedTableId: null,
         canEdit: false,
         saveState: 'saved',
         saveMessage: '',
         savePromise: null,
-        selectCell(coord, field, value, index, cell) {
+        selectCell(coord, field, value, index, tableId, cell) {
             document.querySelectorAll('.meal-cell.is-selected').forEach(selected => selected.classList.remove('is-selected'));
             if (cell) cell.classList.add('is-selected');
             this.activeCoord = coord;
             this.selectedField = field;
             this.selectedIndex = index;
+            this.selectedTableId = tableId;
             let displayValue = value ?? '';
             if (field === 'price' && displayValue !== '') {
                 displayValue = 'Rp ' + new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Number(displayValue) || 0);
@@ -33,12 +35,13 @@
             if (this.savePromise) return this.savePromise;
             const index = this.selectedIndex;
             const field = this.selectedField;
+            const tableId = this.selectedTableId;
             const coord = this.activeCoord;
             this.saveState = 'saving';
             this.saveMessage = '';
             this.savePromise = (async () => {
                 try {
-                    const saved = await $wire.saveCell(index, field, value);
+                    const saved = await $wire.saveCell(index, field, value, tableId);
                     if (saved === false) {
                         this.saveState = 'error';
                         this.saveMessage = 'Data gagal disimpan. Periksa kembali nilainya.';
@@ -57,6 +60,14 @@
                 }
             })();
             return this.savePromise;
+        },
+        async addRow(tableId) {
+            if (this.isLocked || !(await this.saveActiveCell())) return;
+            this.selectedIndex = null;
+            this.selectedField = null;
+            this.selectedTableId = null;
+            this.canEdit = false;
+            await $wire.addRow(tableId);
         },
         async navigateTo(url) {
             if (await this.saveActiveCell()) window.location.href = url;
@@ -111,24 +122,22 @@
             top: 0;
             z-index: 60;
             padding: 0;
-            background: #e4f0fb;
-            color: #142b4a;
+            background: var(--meal-column-label);
+            color: var(--meal-header-text);
         }
         .meal-sheet-table .meal-row-number-header {
             top: 24px;
             z-index: 60;
             height: 34px;
-            background: #28506a;
+            background: var(--meal-header);
             color: #fff;
-            border-color: #b7c8d6;
             font-size: 11px;
             font-weight: 700;
         }
         .meal-sheet-table .meal-row-number {
             z-index: 20;
-            background: #fff;
+            background: var(--meal-cell);
             color: #64748b;
-            border-color: #cbd5e1;
             font-size: 11px;
             font-weight: 600;
         }
@@ -147,9 +156,8 @@
             text-align: center;
         }
         .meal-sheet-table .meal-column-letter.meal-core-column {
-            background: #e4f0fb;
-            color: #142b4a;
-            border-color: #bfd7ec;
+            background: var(--meal-column-label);
+            color: var(--meal-header-text);
         }
         .meal-sheet-table .meal-data-header {
             position: sticky;
@@ -158,16 +166,14 @@
             height: 34px;
             background: #fff;
             color: #142b4a;
-            border-color: #d8e5f0;
             text-align: center;
             font-family: Calibri, 'Segoe UI', Inter, Arial, sans-serif;
             font-size: 13px;
             font-weight: 700;
         }
         .meal-sheet-table .meal-data-header.meal-core-column {
-            background: #28506a;
+            background: var(--meal-header);
             color: #fff;
-            border-color: #b7c8d6;
         }
         .meal-sheet-table .meal-column-letter.meal-frozen,
         .meal-sheet-table .meal-data-header.meal-frozen {
@@ -176,18 +182,18 @@
         }
         .meal-sheet-table .meal-cell {
             height: 38px;
-            background: #fff;
+            background: var(--meal-cell);
             cursor: cell;
         }
         .meal-sheet-table .meal-core-row .meal-row-number,
         .meal-sheet-table .meal-core-cell {
-            background: #edf5fb;
+            background: var(--meal-cell);
         }
         .meal-sheet-table .meal-core-row:nth-child(even) .meal-row-number,
         .meal-sheet-table .meal-core-row:nth-child(even) .meal-core-cell {
-            background: #e3eff8;
+            background: var(--meal-cell-alt);
         }
-        .meal-sheet-table .meal-core-cell:hover { background: #d5eafa !important; }
+        .meal-sheet-table .meal-core-cell:hover { background: var(--meal-hover) !important; }
         .meal-sheet-table .meal-cell.is-selected {
             z-index: 22;
             box-shadow: inset 0 0 0 2px #0284c7;
@@ -207,10 +213,10 @@
         }
         .meal-sheet-table .meal-total-row .meal-total-main {
             height: 40px;
-            background: #386e87 !important;
+            background: var(--meal-total) !important;
             color: #fff;
             font-weight: 800;
-            border-top: 2px solid #28506a;
+            border-top: 2px solid var(--meal-header);
         }
         .meal-sheet-table .meal-total-label {
             text-align: right;
@@ -218,6 +224,53 @@
         }
         .meal-sheet-table .meal-total-price { text-align: right; }
         .meal-sheet-table .meal-empty { cursor: cell; background: #fff !important; }
+        .meal-sheet-table .meal-total-actions {
+            padding: 2px 6px;
+            background: #f8fafc;
+        }
+        .meal-block {
+            width: max-content;
+            margin-bottom: 12px;
+            --meal-header: #28506a;
+            --meal-header-text: #142b4a;
+            --meal-column-label: #e4f0fb;
+            --meal-cell: #edf5fb;
+            --meal-cell-alt: #e3eff8;
+            --meal-hover: #d5eafa;
+            --meal-total: #386e87;
+            --meal-border: #b7c8d6;
+        }
+        .meal-block.meal-theme-dark {
+            --meal-header: #173b63;
+            --meal-header-text: #142b4a;
+            --meal-column-label: #dce8f4;
+            --meal-cell: #e8f0f8;
+            --meal-cell-alt: #dce7f2;
+            --meal-hover: #cadbec;
+            --meal-total: #173b63;
+            --meal-border: #9fb4ca;
+        }
+        .meal-block .meal-sheet-table th,
+        .meal-block .meal-sheet-table td {
+            border-color: var(--meal-border);
+        }
+        .meal-add-table {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            height: 27px;
+            padding: 0 9px;
+            border: 1px solid #94a3b8;
+            border-radius: 4px;
+            background: #fff;
+            color: #142b4a;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .meal-add-table:hover { background: #eff6ff; border-color: #64748b; }
+        .meal-add-table:disabled { opacity: .55; cursor: not-allowed; }
         .meal-formula-input:focus {
             outline: none;
             background: #f0f9ff;
@@ -309,104 +362,121 @@ unset($__errorArgs, $__bag); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendB
 
     <div class="flex-1 flex flex-col min-h-0 min-w-0 p-2 sm:p-3 overflow-hidden">
         <div class="meal-sheet-scroll flex-1 min-h-0 min-w-0">
-            <table class="meal-sheet-table">
-                <colgroup>
-                    <col style="width:48px;min-width:48px;max-width:48px">
-                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                        <col style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
-                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                </colgroup>
-                <thead>
-                    <tr>
-                        <th class="meal-corner">#</th>
-                        <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                            <?php $isCoreColumn = in_array($letter, ['A', 'B', 'C', 'D'], true); ?>
-                            <th class="meal-column-letter <?php echo e($isCoreColumn ? 'meal-core-column' : ''); ?> <?php echo e($letter === 'A' ? 'meal-frozen' : ''); ?>"
-                                wire:key="meal-letter-<?php echo e($letter); ?>"
-                                style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
-                                <?php echo e($letter); ?>
-
-                            </th>
-                        <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                    </tr>
-                    <tr>
-                        <th class="meal-row-number-header">NO</th>
-                        <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                            <?php $column = $dataColumns[$letter] ?? null; ?>
-                            <th class="meal-data-header <?php echo e(isset($column) ? 'meal-core-column' : ''); ?> <?php echo e($letter === 'A' ? 'meal-frozen' : ''); ?>"
-                                @click="selectCell('<?php echo e($letter); ?>1', null, <?php echo \Illuminate\Support\Js::from($column['title'] ?? '')->toHtml() ?>, null, $el)"
-                                style="width:<?php echo e($column['width'] ?? 120); ?>px;min-width:<?php echo e($column['width'] ?? 120); ?>px;max-width:<?php echo e($column['width'] ?? 120); ?>px">
-                                <?php echo e($column['title'] ?? ''); ?>
-
-                            </th>
-                        <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $rows; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $index => $row): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                        <?php $sheetRow = $index + 2; ?>
-                        <tr wire:key="meal-row-<?php echo e($index); ?>" class="meal-core-row">
-                            <th class="meal-row-number"><?php echo e($index + 1); ?></th>
+            <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $tables; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $tableIndex => $table): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                <?php $themeClass = $tableIndex % 2 === 0 ? 'meal-theme-light' : 'meal-theme-dark'; ?>
+                <div class="meal-block <?php echo e($themeClass); ?>" wire:key="meal-table-<?php echo e($table['id']); ?>">
+                    <table class="meal-sheet-table">
+                        <colgroup>
+                            <col style="width:48px;min-width:48px;max-width:48px">
                             <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                                <?php
-                                    $fieldByLetter = ['A' => 'purchase_date', 'B' => 'item_name', 'C' => 'quantity_kg', 'D' => 'price'];
-                                    $field = $fieldByLetter[$letter] ?? null;
-                                    $value = match ($letter) {
-                                        'A' => $row['purchase_date'],
-                                        'B' => $row['item_name'],
-                                        'C' => $row['quantity_kg'],
-                                        'D' => $row['price'] !== '' ? 'Rp ' . number_format((float) $row['price'], 0, ',', '.') : '',
-                                        default => '',
-                                    };
-                                    $coord = $letter . $sheetRow;
-                                ?>
-                                <?php $isCoreColumn = isset($field); ?>
-                                <td wire:key="meal-cell-<?php echo e($coord); ?>"
-                                    @click="selectCell('<?php echo e($coord); ?>', <?php echo \Illuminate\Support\Js::from($field)->toHtml() ?>, <?php echo \Illuminate\Support\Js::from($value)->toHtml() ?>, <?php echo \Illuminate\Support\Js::from($field ? $index : null)->toHtml() ?>, $el)"
-                                    class="meal-cell <?php echo e($isCoreColumn ? 'meal-core-cell' : 'meal-empty'); ?> <?php echo e($letter === 'A' ? 'meal-frozen' : ''); ?>"
-                                    data-meal-coordinate="<?php echo e($coord); ?>"
-                                    title="<?php echo e($field ? 'Klik sel, lalu edit melalui formula bar' : ''); ?>"
-                                    style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;text-align:<?php echo e(in_array($letter, ['C','D'], true) ? 'right' : 'left'); ?>">
-                                    <?php echo e($value); ?>
-
-                                </td>
+                                <col style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
                             <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                        </tr>
-                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                    <tr class="meal-total-row">
-                        <th class="meal-row-number meal-total-main">11</th>
-                        <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                            <?php
-                                $totalValue = match ($letter) {
-                                    'C' => 'TOTAL',
-                                    'D' => 'Rp ' . number_format($total, 0, ',', '.'),
-                                    default => '',
-                                };
-                                $totalClass = $letter === 'C' ? 'meal-total-label' : ($letter === 'D' ? 'meal-total-price' : '');
-                                $coord = $letter . '12';
-                            ?>
-                            <td @click="selectCell('<?php echo e($coord); ?>', null, <?php echo \Illuminate\Support\Js::from($totalValue)->toHtml() ?>, null, $el)"
-                                class="meal-cell <?php echo e(in_array($letter, ['A', 'B', 'C', 'D'], true) ? 'meal-total-main' : 'meal-empty'); ?> <?php echo e($letter === 'A' ? 'meal-frozen' : ''); ?> <?php echo e($totalClass); ?>"
-                                style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
-                                <?php echo e($totalValue); ?>
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th class="meal-corner">#</th>
+                                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                    <?php $isCoreColumn = in_array($letter, ['A', 'B', 'C', 'D'], true); ?>
+                                    <th class="meal-column-letter <?php echo e($isCoreColumn ? 'meal-core-column' : ''); ?> <?php echo e($letter === 'A' ? 'meal-frozen' : ''); ?>"
+                                        wire:key="meal-letter-<?php echo e($table['id']); ?>-<?php echo e($letter); ?>"
+                                        style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
+                                        <?php echo e($letter); ?>
 
-                            </td>
-                        <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                    </tr>
-                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php for($gridRow = 13; $gridRow <= 26; $gridRow++): ?>
-                        <tr wire:key="meal-empty-row-<?php echo e($gridRow); ?>">
-                            <th class="meal-row-number"><?php echo e($gridRow - 1); ?></th>
-                            <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                                <td wire:key="meal-empty-cell-<?php echo e($letter); ?>-<?php echo e($gridRow); ?>"
-                                    @click="selectCell('<?php echo e($letter); ?><?php echo e($gridRow); ?>', null, '', null, $el)"
-                                    class="meal-cell meal-empty <?php echo e($letter === 'A' ? 'meal-frozen' : ''); ?>"
-                                    style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
-                                </td>
+                                    </th>
+                                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                            </tr>
+                            <tr>
+                                <th class="meal-row-number-header">NO</th>
+                                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                    <?php $column = $dataColumns[$letter] ?? null; ?>
+                                    <th class="meal-data-header <?php echo e(isset($column) ? 'meal-core-column' : ''); ?> <?php echo e($letter === 'A' ? 'meal-frozen' : ''); ?>"
+                                        @click="selectCell('<?php echo e($letter); ?>1', null, <?php echo \Illuminate\Support\Js::from($column['title'] ?? '')->toHtml() ?>, null, <?php echo e($table['id']); ?>, $el)"
+                                        style="width:<?php echo e($column['width'] ?? 120); ?>px;min-width:<?php echo e($column['width'] ?? 120); ?>px;max-width:<?php echo e($column['width'] ?? 120); ?>px">
+                                        <?php echo e($column['title'] ?? ''); ?>
+
+                                    </th>
+                                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $table['rows']; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $index => $row): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                <?php $sheetRow = $index + 2; ?>
+                                <tr wire:key="meal-row-<?php echo e($table['id']); ?>-<?php echo e($index); ?>" class="meal-core-row">
+                                    <th class="meal-row-number"><?php echo e($index + 1); ?></th>
+                                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                        <?php
+                                            $fieldByLetter = ['A' => 'purchase_date', 'B' => 'item_name', 'C' => 'quantity_kg', 'D' => 'price'];
+                                            $field = $fieldByLetter[$letter] ?? null;
+                                            $value = match ($letter) {
+                                                'A' => $row['purchase_date'],
+                                                'B' => $row['item_name'],
+                                                'C' => $row['quantity_kg'],
+                                                'D' => $row['price'] !== '' ? 'Rp ' . number_format((float) $row['price'], 0, ',', '.') : '',
+                                                default => '',
+                                            };
+                                            $coord = $letter . $sheetRow;
+                                        ?>
+                                        <td wire:key="meal-cell-<?php echo e($table['id']); ?>-<?php echo e($coord); ?>"
+                                            @click="selectCell('<?php echo e($coord); ?>', <?php echo \Illuminate\Support\Js::from($field)->toHtml() ?>, <?php echo \Illuminate\Support\Js::from($value)->toHtml() ?>, <?php echo \Illuminate\Support\Js::from($field ? $index : null)->toHtml() ?>, <?php echo e($table['id']); ?>, $el)"
+                                            class="meal-cell <?php echo e($field ? 'meal-core-cell' : 'meal-empty'); ?> <?php echo e($letter === 'A' ? 'meal-frozen' : ''); ?>"
+                                            data-meal-coordinate="<?php echo e($coord); ?>"
+                                            title="<?php echo e($field ? 'Klik sel, lalu edit melalui formula bar' : ''); ?>"
+                                            style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;text-align:<?php echo e(in_array($letter, ['C','D'], true) ? 'right' : 'left'); ?>">
+                                            <?php echo e($value); ?>
+
+                                        </td>
+                                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                                </tr>
                             <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                        </tr>
-                    <?php endfor; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                </tbody>
-            </table>
+                            <tr class="meal-total-row">
+                                <th class="meal-row-number meal-total-main"><?php echo e($table['row_count'] + 1); ?></th>
+                                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                    <?php
+                                        $totalValue = match ($letter) {
+                                            'C' => 'TOTAL',
+                                            'D' => 'Rp ' . number_format($table['total'], 0, ',', '.'),
+                                            default => '',
+                                        };
+                                        $totalClass = $letter === 'C' ? 'meal-total-label' : ($letter === 'D' ? 'meal-total-price' : '');
+                                        $coord = $letter . ($table['row_count'] + 2);
+                                    ?>
+                                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($letter === 'E' && $tableIndex === count($tables) - 1): ?>
+                                        <td class="meal-cell meal-total-actions"
+                                            style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
+                                            <button type="button" class="meal-add-table" @click.prevent="addRow(<?php echo e($table['id']); ?>)" :disabled="isLocked">
+                                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m-7-7h14"></path>
+                                                </svg>
+                                                TAMBAH BARIS
+                                            </button>
+                                        </td>
+                                    <?php else: ?>
+                                        <td @click="selectCell('<?php echo e($coord); ?>', null, <?php echo \Illuminate\Support\Js::from($totalValue)->toHtml() ?>, null, <?php echo e($table['id']); ?>, $el)"
+                                            class="meal-cell <?php echo e(in_array($letter, ['A', 'B', 'C', 'D'], true) ? 'meal-total-main' : 'meal-empty'); ?> <?php echo e($letter === 'A' ? 'meal-frozen' : ''); ?> <?php echo e($totalClass); ?>"
+                                            style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
+                                            <?php echo e($totalValue); ?>
+
+                                        </td>
+                                    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                            </tr>
+                            <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php for($gridOffset = 1; $gridOffset <= 14; $gridOffset++): ?>
+                                <?php $gridRow = $table['row_count'] + 2 + $gridOffset; ?>
+                                <tr wire:key="meal-empty-row-<?php echo e($table['id']); ?>-<?php echo e($gridRow); ?>">
+                                    <th class="meal-row-number"><?php echo e($gridRow - 1); ?></th>
+                                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                        <td wire:key="meal-empty-cell-<?php echo e($table['id']); ?>-<?php echo e($letter); ?>-<?php echo e($gridRow); ?>"
+                                            @click="selectCell('<?php echo e($letter); ?><?php echo e($gridRow); ?>', null, '', null, <?php echo e($table['id']); ?>, $el)"
+                                            class="meal-cell meal-empty <?php echo e($letter === 'A' ? 'meal-frozen' : ''); ?>"
+                                            style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
+                                        </td>
+                                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                                </tr>
+                            <?php endfor; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
         </div>
     </div>
 </div>

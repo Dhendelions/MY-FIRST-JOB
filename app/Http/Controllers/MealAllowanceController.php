@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MonthlyWorkspace;
 use App\Models\MealAllowanceEntry;
+use App\Models\MealAllowanceTable;
 use App\Models\OperationalYear;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -30,10 +31,13 @@ class MealAllowanceController extends Controller
     public function exportXlsx(Request $request, int $year, int $month): BinaryFileResponse
     {
         [$opYear, $monthlyWorkspace] = $this->resolveWorkspace($year, $month);
-        $entries = MealAllowanceEntry::where('monthly_workspace_id', $monthlyWorkspace->id)
-            ->orderBy('row_number')
-            ->get()
-            ->keyBy('row_number');
+        $tables = $monthlyWorkspace->mealAllowanceTables()->with('entries')->get();
+        if ($tables->isEmpty()) {
+            $tables = collect([MealAllowanceTable::create([
+                'monthly_workspace_id' => $monthlyWorkspace->id,
+                'position' => 1,
+            ])]);
+        }
 
         $workbook = new Spreadsheet();
         $sheet = $workbook->getActiveSheet();
@@ -46,39 +50,51 @@ class MealAllowanceController extends Controller
             $sheet->getColumnDimension($letter)->setWidth([22, 32, 18, 22][$index]);
         }
 
-        for ($rowNumber = 1; $rowNumber <= 10; $rowNumber++) {
-            $sheetRow = $rowNumber + 1;
-            $entry = $entries->get($rowNumber);
-            if ($entry?->purchase_date !== null && $entry->purchase_date !== '') {
-                $sheet->setCellValueExplicit('A' . $sheetRow, $entry->purchase_date, DataType::TYPE_STRING);
+        $startRow = 1;
+        foreach ($tables as $tableIndex => $table) {
+            $entries = $table->entries->keyBy('row_number');
+            foreach ($headers as $index => $header) {
+                $sheet->setCellValue(chr(65 + $index) . $startRow, $header);
             }
-            $sheet->setCellValue('B' . $sheetRow, $entry?->item_name);
-            if ($entry?->quantity_kg !== null) {
-                $sheet->setCellValueExplicit('C' . $sheetRow, (string) $entry->quantity_kg, DataType::TYPE_STRING);
-            }
-            if ($entry?->price !== null) {
-                $sheet->setCellValue('D' . $sheetRow, (float) $entry->price);
-                $sheet->getStyle('D' . $sheetRow)->getNumberFormat()->setFormatCode('"Rp" #,##0.00');
-            }
-            if ($rowNumber % 2 === 0) {
-                $sheet->getStyle('A' . $sheetRow . ':D' . $sheetRow)->getFill()
-                    ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F4F7FA');
-            }
-        }
 
-        $sheet->setCellValue('C12', 'TOTAL');
-        $sheet->setCellValue('D12', (float) $entries->sum(fn (MealAllowanceEntry $entry) => (float) ($entry->price ?? 0)));
-        $sheet->getStyle('D12')->getNumberFormat()->setFormatCode('"Rp" #,##0.00');
-        $sheet->getStyle('C12:D12')->getFont()->setBold(true);
-        $sheet->getStyle('C12:D12')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('386E87');
-        $sheet->getStyle('C12:D12')->getFont()->getColor()->setRGB('FFFFFF');
-        $sheet->getStyle('C12')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        $sheet->getStyle('D2:D12')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        $sheet->getStyle('A1:D12')->getBorders()->getAllBorders()
-            ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN)
-            ->getColor()->setRGB('B7C8D6');
-        $sheet->getStyle('A1:D1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('28506A');
-        $sheet->getStyle('A1:D1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+            for ($rowNumber = 1; $rowNumber <= $table->row_count; $rowNumber++) {
+                $sheetRow = $startRow + $rowNumber;
+                $entry = $entries->get($rowNumber);
+                if ($entry?->purchase_date !== null && $entry->purchase_date !== '') {
+                    $sheet->setCellValueExplicit('A' . $sheetRow, $entry->purchase_date, DataType::TYPE_STRING);
+                }
+                $sheet->setCellValue('B' . $sheetRow, $entry?->item_name);
+                if ($entry?->quantity_kg !== null) {
+                    $sheet->setCellValueExplicit('C' . $sheetRow, (string) $entry->quantity_kg, DataType::TYPE_STRING);
+                }
+                if ($entry?->price !== null) {
+                    $sheet->setCellValue('D' . $sheetRow, (float) $entry->price);
+                    $sheet->getStyle('D' . $sheetRow)->getNumberFormat()->setFormatCode('"Rp" #,##0.00');
+                }
+                if ($rowNumber % 2 === 0) {
+                    $sheet->getStyle('A' . $sheetRow . ':D' . $sheetRow)->getFill()
+                        ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F4F7FA');
+                }
+            }
+
+            $totalRow = $startRow + $table->row_count + 1;
+            $sheet->setCellValue('C' . $totalRow, 'TOTAL');
+            $sheet->setCellValue('D' . $totalRow, (float) $entries->sum(fn (MealAllowanceEntry $entry) => (float) ($entry->price ?? 0)));
+            $sheet->getStyle('D' . $totalRow)->getNumberFormat()->setFormatCode('"Rp" #,##0.00');
+            $sheet->getStyle('C' . $totalRow . ':D' . $totalRow)->getFont()->setBold(true);
+            $sheet->getStyle('C' . $totalRow . ':D' . $totalRow)->getFill()->setFillType(Fill::FILL_SOLID)
+                ->getStartColor()->setRGB($tableIndex % 2 === 0 ? '386E87' : '173B63');
+            $sheet->getStyle('C' . $totalRow . ':D' . $totalRow)->getFont()->getColor()->setRGB('FFFFFF');
+            $sheet->getStyle('C' . $totalRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->getStyle('D' . ($startRow + 1) . ':D' . $totalRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->getStyle('A' . $startRow . ':D' . $totalRow)->getBorders()->getAllBorders()
+                ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN)
+                ->getColor()->setRGB($tableIndex % 2 === 0 ? 'B7C8D6' : '9FB4CA');
+            $sheet->getStyle('A' . $startRow . ':D' . $startRow)->getFill()
+                ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB($tableIndex % 2 === 0 ? '28506A' : '173B63');
+            $sheet->getStyle('A' . $startRow . ':D' . $startRow)->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+            $startRow += $table->row_count + 3;
+        }
         $sheet->freezePane('B2');
 
         $tmpDir = storage_path('app/tmp');

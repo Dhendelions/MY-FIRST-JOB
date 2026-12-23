@@ -12,6 +12,7 @@ class MealAllowanceEntry extends Model
 
     protected $fillable = [
         'monthly_workspace_id',
+        'meal_allowance_table_id',
         'row_number',
         'purchase_date',
         'item_name',
@@ -27,5 +28,10 @@ class MealAllowanceEntry extends Model
     public function monthlyWorkspace(): BelongsTo
     {
         return $this->belongsTo(MonthlyWorkspace::class);
+    }
+
+    public function mealAllowanceTable(): BelongsTo
+    {
+        return $this->belongsTo(MealAllowanceTable::class, 'meal_allowance_table_id');
     }
 }
