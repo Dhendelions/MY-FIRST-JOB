@@ -32,36 +32,6 @@
                         <span>Ruang Kerja: <strong class="text-[#263445]">{{ $profileData['total_workspaces'] }}</strong></span>
                     </div>
                 </div>
-
-                <!-- Friendship Action -->
-                @if(!$profileData['is_self'])
-                    <div class="mt-6 pt-5 border-t border-[#E5EAF0] flex items-center justify-center sm:justify-start gap-3">
-                        @if($profileData['friendship_status'] === 'friends')
-                            <span class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#DCFCE7] text-[#15803d] text-xs font-bold border border-emerald-200">
-                                <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-                                Rekan Tim Terhubung
-                            </span>
-                        @elseif($profileData['friendship_status'] === 'pending_sent')
-                            <span class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FEF3C7] text-[#b45309] text-xs font-bold border border-amber-200">
-                                <svg class="w-4 h-4 text-amber-600 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                                Permintaan Dikirim (Menunggu)
-                            </span>
-                        @elseif($profileData['friendship_status'] === 'pending_received')
-                            <span class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-bold border border-sky-200">
-                                Permintaan Masuk untuk Anda
-                            </span>
-                        @else
-                            <form action="{{ route('friends.store') }}" method="POST">
-                                @csrf
-                                <input type="hidden" name="friend_id" value="{{ $profileData['id'] }}">
-                                <button type="submit" class="px-4 py-2 rounded-xl bg-[#142B4A] hover:bg-[#1B355A] text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition-all duration-200 hover:-translate-y-0.5">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path></svg>
-                                    Tambah Rekan Tim
-                                </button>
-                            </form>
-                        @endif
-                    </div>
-                @endif
             </div>
         </div>
 

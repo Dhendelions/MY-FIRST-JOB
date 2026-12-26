@@ -30,7 +30,7 @@ class DatabaseDrivenRoleSynchronizationTest extends TestCase
         $response = $this->get(route('dashboard'));
         $response->assertOk();
         $response->assertSee('Admin');
-        $response->assertDontSee('Company Analytics');
+        $response->assertDontSee('Analitik Perusahaan');
 
         // Verify Owner routes are forbidden for Admin
         $this->get(route('company.analytics'))->assertForbidden();
@@ -46,8 +46,8 @@ class DatabaseDrivenRoleSynchronizationTest extends TestCase
 
         // Role below username changes to Owner
         $refreshedResponse->assertSee('Owner');
-        $refreshedResponse->assertSee('Company Analytics');
-        $refreshedResponse->assertSee('Manajemen User');
+        $refreshedResponse->assertSee('Analitik Perusahaan');
+        $refreshedResponse->assertSee('Manajemen Pengguna');
 
         // Owner permissions are immediately available
         $this->get(route('company.analytics'))->assertOk();
@@ -88,7 +88,7 @@ class DatabaseDrivenRoleSynchronizationTest extends TestCase
         $response = $this->get(route('dashboard'));
         $response->assertOk();
         $response->assertSee('Owner');
-        $response->assertSee('Company Analytics');
+        $response->assertSee('Analitik Perusahaan');
         $this->get(route('company.analytics'))->assertOk();
 
         // 2. Direct MySQL update: UPDATE users SET role = 'admin' WHERE email = ...
@@ -100,8 +100,8 @@ class DatabaseDrivenRoleSynchronizationTest extends TestCase
 
         // Role below username changes to Admin
         $refreshedResponse->assertSee('Admin');
-        $refreshedResponse->assertDontSee('Company Analytics');
-        $refreshedResponse->assertDontSee('Manajemen User');
+        $refreshedResponse->assertDontSee('Analitik Perusahaan');
+        $refreshedResponse->assertDontSee('Manajemen Pengguna');
 
         // Owner permissions are immediately revoked (HTTP 403)
         $this->get(route('company.analytics'))->assertForbidden();

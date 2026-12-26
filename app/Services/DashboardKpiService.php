@@ -8,7 +8,8 @@ use App\Models\User;
 class DashboardKpiService
 {
     public function __construct(
-        private CompanyAnalyticsService $analyticsService
+        private CompanyAnalyticsService $analyticsService,
+        private CompanyUserStatisticsService $userStatisticsService
     ) {
     }
 
@@ -32,10 +33,8 @@ class DashboardKpiService
 
         $targetYear = $this->resolveCurrentOperationalYear($requestedYear);
 
-        $activeTeamCount = (int) User::query()
-            ->where('is_active', true)
-            ->whereRaw("LOWER(COALESCE(role, 'admin')) != 'owner'")
-            ->count();
+        $userStats = $this->userStatisticsService->getSummary();
+        $activeTeamCount = $userStats['active'];
 
         if (!$targetYear) {
             return [
@@ -138,7 +137,7 @@ class DashboardKpiService
             'rekan_tim' => [
                 'count' => $activeTeamCount,
                 'formatted' => number_format($activeTeamCount, 0, ',', '.') . ' Orang',
-                'status_text' => $activeTeamCount > 0 ? 'Akun rekan tim aktif (non-Owner)' : 'Belum ada rekan tim aktif',
+                'status_text' => $activeTeamCount > 0 ? 'Seluruh akun aktif (Owner & Tim)' : 'Belum ada akun aktif',
                 'source' => 'Manajemen Pengguna (Akun Aktif)',
             ],
         ];

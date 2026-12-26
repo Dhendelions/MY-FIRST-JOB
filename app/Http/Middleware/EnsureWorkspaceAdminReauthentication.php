@@ -47,11 +47,6 @@ class EnsureWorkspaceAdminReauthentication
             'livewire.update',
             'users.profile',
             'notifications.read-all',
-            'friends.search',
-            'friends.list',
-            'friends.store',
-            'friends.accept',
-            'friends.remove',
         ], true)) {
             return $next($request);
         }

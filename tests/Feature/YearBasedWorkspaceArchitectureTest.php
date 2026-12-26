@@ -76,7 +76,7 @@ class YearBasedWorkspaceArchitectureTest extends TestCase
         // Asserts year cards are displayed
         $response->assertSee('Workspace 2026');
         $response->assertSee('Workspace 2025');
-        $response->assertSee('12 Bulan Operasional');
+        $response->assertDontSee('12 Bulan Operasional');
         
         // Ensure the old 12-month links grid is removed from dashboard
         // In the old dashboard, each month was an anchor "Januari", "Februari", etc. inside the dashboard view.

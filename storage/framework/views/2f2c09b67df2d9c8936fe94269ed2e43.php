@@ -132,16 +132,37 @@
         .monthly-open-button:hover { background: linear-gradient(135deg, var(--dm-navy), var(--dm-blue)) !important; border-color: var(--dm-navy); color: #fff !important; box-shadow: 0 7px 16px rgba(24,59,99,.22); }
         .monthly-open-button:active { transform: scale(.98); }
         .company-year-page .grid.grid-cols-1 > div {
-            background: linear-gradient(135deg, var(--dm-ice), var(--dm-blue-light)) !important;
-            border-color: var(--dm-border) !important;
-            box-shadow: 0 5px 16px rgba(24,59,99,.07);
+            background: #FFFFFF;
+            border-color: #E5EAF0;
+            box-shadow: 0 1px 3px rgba(24, 59, 99, 0.04);
         }
-        .company-year-page .grid.grid-cols-1 > div:nth-child(3n + 2) { background: linear-gradient(135deg, var(--dm-cyan), var(--dm-ice)) !important; }
-        .company-year-page .grid.grid-cols-1 > div:nth-child(3n) { background: linear-gradient(135deg, var(--dm-indigo), var(--dm-ice)) !important; }
-        .company-year-page .grid.grid-cols-1 > div:hover { border-color: #8FB4D8 !important; box-shadow: 0 11px 24px rgba(24,59,99,.13); transform: translateY(-2px); }
-        .company-year-page .grid.grid-cols-1 > div > div:first-child .w-10.h-10 { background: linear-gradient(135deg, #D9ECFC, #F7FBFF) !important; box-shadow: 0 3px 10px rgba(40,88,138,.12); }
-        .company-year-page .grid.grid-cols-1 > div > a.w-full { background: linear-gradient(135deg, #DCEEFF, #EAF3FC) !important; border: 1px solid #BCD7F0; box-shadow: 0 2px 6px rgba(40,88,138,.09); }
-        .company-year-page .grid.grid-cols-1 > div > a.w-full:hover { background: linear-gradient(135deg, var(--dm-navy), var(--dm-blue)) !important; border-color: var(--dm-navy); color: #fff !important; box-shadow: 0 7px 16px rgba(24,59,99,.22); }
+        .company-year-page .grid.grid-cols-1 > div:hover {
+            border-color: #CBD5E1;
+            box-shadow: 0 6px 16px rgba(24, 59, 99, 0.08);
+            transform: translateY(-2px);
+        }
+
+        /* Permanent Dadhen Mandiri Navy Button with subtle click gradient */
+        .btn-navy-permanent {
+            background: #142B4A;
+            color: #FFFFFF;
+            border: 1px solid #142B4A;
+            box-shadow: 0 2px 4px rgba(20, 43, 74, 0.14);
+            transition: background-color 180ms ease, box-shadow 180ms ease, transform 140ms ease, border-color 180ms ease;
+        }
+        .btn-navy-permanent:hover {
+            background: #1B3A63;
+            border-color: #1B3A63;
+            color: #FFFFFF;
+            box-shadow: 0 4px 10px rgba(20, 43, 74, 0.2);
+        }
+        .btn-navy-permanent:active {
+            background: linear-gradient(135deg, #142B4A 0%, #2B5C92 55%, #183B63 100%);
+            border-color: #1E4472;
+            color: #FFFFFF;
+            transform: scale(0.985);
+            box-shadow: 0 2px 6px rgba(20, 43, 74, 0.22);
+        }
 
         .workspace-app-header { background: linear-gradient(135deg, #fff, var(--dm-ice)) !important; border-color: var(--dm-border) !important; }
         .spreadsheet-surface { background: linear-gradient(180deg, var(--dm-ice), #DDE9F4) !important; }
@@ -464,7 +485,7 @@
         window.addEventListener('pointerup', onUp);
         window.addEventListener('pointercancel', onUp);
     },
-    activeModal: <?php echo \Illuminate\Support\Js::from(session('workspace_exit_target') ? 'modal-exit-verification' : (request()->query('open') === 'friends' ? 'modal-friend' : null))->toHtml() ?>,
+    activeModal: <?php echo \Illuminate\Support\Js::from(session('workspace_exit_target') ? 'modal-exit-verification' : null)->toHtml() ?>,
     workspaceExitGroupId: <?php echo \Illuminate\Support\Js::from(
         isset($group, $userRole) && $userRole === 'admin'
             ? $group->id
@@ -573,22 +594,17 @@
             return;
         }
 
-        // Case C: Leaving workspace to outside pages (Dashboard, Friends, Profile, etc.)
+        // Case C: Leaving workspace to outside pages (Dashboard, Profile, etc.)
         // -> Requires Admin ACCOUNT Password!
         event.preventDefault();
         let destLabel = 'Dasbor';
-        if (destination.pathname.includes('friends') || destination.search.includes('friends')) {
-            destLabel = 'Jaringan Rekan Tim';
-        } else if (destination.pathname.includes('profile')) {
+        if (destination.pathname.includes('profile')) {
             destLabel = 'Profil Pengguna';
         }
         this.requestWorkspaceExit(destination.pathname + destination.search + destination.hash, destLabel);
     },
     requestWorkspaceExit(destination, label = 'halaman luar') {
         if (!this.workspaceExitGroupId) {
-            if (destination.includes('open=friends') || destination === 'friends') {
-                this.activeModal = 'modal-friend';
-            }
             return;
         }
         this.workspaceExitTarget = destination;
@@ -1074,14 +1090,6 @@
                             Riwayat Aktivitas
                         </a>
                     <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-
-                    <button @click="activeModal = 'modal-friend'"
-                            class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition-all duration-200 text-left">
-                        <svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
-                        </svg>
-                        Jaringan Rekan Tim
-                    </button>
                 </nav>
             </div>
 
@@ -1237,28 +1245,30 @@
         <!-- TOPBAR -->
         <header class="h-16 navbar-glass px-4 sm:px-6 flex items-center justify-between sticky top-0 z-[100] shrink-0">
             <div class="flex items-center gap-3 min-w-0">
-                <!-- Mobile sidebar toggle -->
+                <!-- Mobile sidebar toggle (Permanent color + subtle gradient on click) -->
                 <button type="button"
                         @click="mobileSidebarOpen = !mobileSidebarOpen"
-                        class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border border-[#E5EAF0] bg-[#F5F7FA] text-[#263445] hover:bg-slate-200/70 hover:text-[#142B4A] transition-all duration-200 shrink-0"
+                        class="lg:hidden inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-xl text-xs font-bold btn-navy-permanent shrink-0 whitespace-nowrap cursor-pointer"
                         :aria-expanded="mobileSidebarOpen.toString()"
                         aria-label="Toggle navigasi">
-                    <svg class="w-5 h-5 transition-transform duration-200" x-show="!mobileSidebarOpen" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                    <svg class="w-4 h-4 shrink-0 transition-transform duration-200" x-show="!mobileSidebarOpen" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2" stroke-width="2"></rect>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4v16M13 9l3 3-3 3"></path>
                     </svg>
-                    <svg class="w-5 h-5 transition-transform duration-200" x-show="mobileSidebarOpen" x-cloak fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    <svg class="w-4 h-4 shrink-0 transition-transform duration-200" x-show="mobileSidebarOpen" x-cloak fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2" stroke-width="2"></rect>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4v16M15 9l-3 3 3 3"></path>
                     </svg>
+                    <span class="hidden sm:inline" x-text="mobileSidebarOpen ? 'Tutup Navigasi' : 'Buka Navigasi'">Buka Navigasi</span>
                 </button>
 
-                <!-- Desktop sidebar toggle (Improved sizing, padding, adaptive icon & smooth transition) -->
+                <!-- Desktop sidebar toggle (Permanent color + subtle gradient on click) -->
                 <button type="button"
                         @click="toggleDesktopSidebar()"
-                        :title="desktopSidebarCollapsed ? 'Buka Sidebar Navigasi' : 'Tutup Sidebar Navigasi'"
+                        :title="desktopSidebarCollapsed ? 'Buka Navigasi' : 'Tutup Navigasi'"
                         :aria-expanded="(!desktopSidebarCollapsed).toString()"
                         aria-label="Toggle sidebar desktop"
-                        class="hidden lg:inline-flex items-center justify-center gap-2 h-9 px-3 rounded-xl text-xs font-semibold border transition-all duration-200 ease-out shrink-0 whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-[#315E91]/30"
-                        :class="desktopSidebarCollapsed ? 'bg-[#142B4A] text-white border-[#142B4A] hover:bg-[#1D3A63] shadow-xs' : 'bg-[#F5F7FA] text-[#334155] border-[#E5EAF0] hover:text-[#142B4A] hover:bg-slate-200/70 hover:border-slate-300'">
+                        class="hidden lg:inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-xl text-xs font-bold btn-navy-permanent shrink-0 whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-[#315E91]/30 cursor-pointer">
                     <svg class="w-4 h-4 shrink-0 transition-transform duration-200" x-show="!desktopSidebarCollapsed" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <rect x="3" y="4" width="18" height="16" rx="2" stroke-width="2"></rect>
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4v16M15 9l-3 3 3 3"></path>
@@ -1267,10 +1277,10 @@
                         <rect x="3" y="4" width="18" height="16" rx="2" stroke-width="2"></rect>
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4v16M13 9l3 3-3 3"></path>
                     </svg>
-                    <span x-show="desktopSidebarCollapsed" x-cloak>Navigasi</span>
+                    <span x-text="desktopSidebarCollapsed ? 'Buka Navigasi' : 'Tutup Navigasi'">Tutup Navigasi</span>
                 </button>
 
-                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(isset($group) || !empty($workspaceHeading)): ?>
+                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(empty($hideTopbarWorkspaceIndicator) && (isset($group) || !empty($workspaceHeading))): ?>
                     <!-- Active Workspace Indicator (Shown inside Analisa / Payroll workspaces) -->
                     <div class="flex items-center gap-2 text-xs sm:text-sm min-w-0">
                         <span class="text-[#7B8794] font-medium hidden sm:inline shrink-0">Ruang Kerja:</span>
@@ -1508,240 +1518,7 @@
 
     <!-- GLOBAL MODAL DIALOGS -->
 
-    <!-- 3. Modal Hubungkan Rekan Tim (Cari Berdasarkan Nama Teman & Database Nyata) -->
-    <div x-show="activeModal === 'modal-friend'" 
-         x-data="{
-             friendTab: 'search',
-             searchQuery: '',
-             isSearching: false,
-             searchResults: [],
-             searchMessage: '',
-             connectedFriends: [],
-             pendingRequests: [],
-             isLoadingList: false,
-             fetchFriendsList() {
-                 this.isLoadingList = true;
-                 fetch('<?php echo e(route('friends.list')); ?>', {
-                     headers: { 'Accept': 'application/json' }
-                 })
-                 .then(r => r.json())
-                 .then(data => {
-                     this.connectedFriends = data.friends || [];
-                     this.pendingRequests = data.pending || [];
-                     this.isLoadingList = false;
-                 })
-                 .catch(() => { this.isLoadingList = false; });
-             },
-             doSearch() {
-                 let q = this.searchQuery.trim();
-                 if (!q) {
-                     this.searchResults = [];
-                     this.searchMessage = 'Ketik nama teman untuk mencari di database.';
-                     return;
-                 }
-                 this.isSearching = true;
-                 this.searchMessage = '';
-                 fetch('<?php echo e(route('friends.search')); ?>?name=' + encodeURIComponent(q), {
-                     headers: { 'Accept': 'application/json' }
-                 })
-                 .then(r => r.json())
-                 .then(data => {
-                     this.isSearching = false;
-                     this.searchResults = data.users || [];
-                     if (this.searchResults.length === 0) {
-                         this.searchMessage = 'Pengguna dengan nama \'' + q + '\' tidak ditemukan dalam database.';
-                     }
-                 })
-                 .catch(() => {
-                     this.isSearching = false;
-                     this.searchMessage = 'Terjadi kesalahan saat mencari pengguna.';
-                 });
-             },
-             sendFriendRequest(targetId) {
-                 fetch('<?php echo e(route('friends.store')); ?>', {
-                     method: 'POST',
-                     headers: {
-                         'Content-Type': 'application/json',
-                         'Accept': 'application/json',
-                         'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || ''
-                     },
-                     body: JSON.stringify({ friend_id: targetId })
-                 })
-                 .then(r => r.json())
-                 .then(data => {
-                     if (data.success) {
-                         $dispatch('toast', { message: data.message, type: 'success' });
-                         this.doSearch();
-                         this.fetchFriendsList();
-                     } else {
-                         $dispatch('toast', { message: data.message, type: 'error' });
-                     }
-                 })
-                 .catch(() => {
-                     $dispatch('toast', { message: 'Gagal mengirim permintaan pertemanan.', type: 'error' });
-                 });
-             },
-             acceptRequest(friendshipId) {
-                 fetch('/friends/' + friendshipId + '/accept', {
-                     method: 'POST',
-                     headers: {
-                         'Accept': 'application/json',
-                         'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.getAttribute('content') || ''
-                     }
-                 })
-                 .then(r => r.json())
-                 .then(data => {
-                     if (data.success) {
-                         $dispatch('toast', { message: data.message, type: 'success' });
-                         this.fetchFriendsList();
-                     }
-                 });
-             }
-         }" 
-         x-init="fetchFriendsList(); $watch('activeModal', value => { if (value === 'modal-friend') { fetchFriendsList(); } })"
-         class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
-        <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
-            <div class="fixed inset-0 bg-slate-900/70 backdrop-blur-xs transition-opacity" @click="activeModal = null"></div>
-            <div class="relative bg-white rounded-2xl max-w-lg w-full p-6 text-left shadow-2xl border border-slate-100 my-8">
-                
-                <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <div class="flex items-center gap-2.5">
-                        <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
-                        </div>
-                        <div>
-                            <h3 class="text-base font-bold text-slate-800">Tambah Teman</h3>
-                            <p class="text-xs text-slate-500">Cari dan tambahkan rekan kerja</p>
-                        </div>
-                    </div>
-                    <button @click="activeModal = null" class="text-slate-400 hover:text-slate-600">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-                    </button>
-                </div>
-
-                <div class="mt-4 space-y-4 max-h-[65vh] overflow-y-auto pr-1">
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Teman <span class="text-rose-500">*</span></label>
-                        <div class="flex gap-2">
-                            <input type="text" x-model="searchQuery" @keydown.enter.prevent="doSearch()" placeholder="Masukkan nama teman..." 
-                                   class="flex-1 text-xs sm:text-sm px-3.5 py-2.5 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-                            <button type="button" @click="doSearch()" 
-                                    class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors shrink-0">
-                                <span x-show="!isSearching">Cari Teman</span>
-                                <span x-show="isSearching" x-cloak>Mencari...</span>
-                            </button>
-                        </div>
-                        <p class="text-[11px] text-slate-400 mt-1">Cukup masukkan nama rekan kerja untuk mencari akun di database.</p>
-                    </div>
-
-                    <!-- Hasil Pencarian -->
-                    <div class="space-y-2 max-h-60 overflow-y-auto pr-1">
-                        <template x-if="searchMessage">
-                            <div class="p-4 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200" x-text="searchMessage"></div>
-                        </template>
-
-                        <template x-for="user in searchResults" :key="user.id">
-                            <div class="p-3 bg-slate-50 hover:bg-indigo-50/40 rounded-xl border border-slate-100 flex items-center justify-between gap-3 transition-colors">
-                                <!-- Info Pengguna: Nama dapat diklik untuk membuka profil -->
-                                <div class="flex items-center gap-3 min-w-0 cursor-pointer" @click="openUserProfile(user.id)" title="Klik untuk melihat profil">
-                                    <img :src="user.avatar_url" class="w-10 h-10 rounded-full object-cover ring-2 ring-white shadow-xs shrink-0" :alt="user.name">
-                                    <div class="min-w-0">
-                                        <div class="flex items-center gap-1.5">
-                                            <p class="text-xs font-bold text-slate-800 hover:text-indigo-600 truncate underline decoration-indigo-300 underline-offset-2" x-text="user.name"></p>
-                                            <span class="text-[10px] text-indigo-500 font-semibold" title="Buka Profil">↗</span>
-                                        </div>
-                                        <p class="text-[11px] text-slate-500 truncate capitalize" x-text="user.role_title"></p>
-                                    </div>
-                                </div>
-
-                                <!-- Action Button / Status -->
-                                <div class="shrink-0">
-                                    <template x-if="user.status === 'friends'">
-                                        <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] font-bold">✓ Berteman</span>
-                                    </template>
-                                    <template x-if="user.status === 'pending_sent'">
-                                        <span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-semibold">Menunggu</span>
-                                    </template>
-                                    <template x-if="user.status === 'pending_received'">
-                                        <button type="button" @click="sendFriendRequest(user.id)" 
-                                                class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-xs transition-colors">
-                                            Terima
-                                        </button>
-                                    </template>
-                                    <template x-if="user.status === 'none'">
-                                        <button type="button" @click="sendFriendRequest(user.id)" 
-                                                class="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold shadow-xs transition-colors">
-                                            + Tambah
-                                        </button>
-                                    </template>
-                                </div>
-                            </div>
-                        </template>
-                    </div>
-                </div>
-
-                <div class="pt-4 border-t border-slate-100 space-y-4">
-                    <!-- Permintaan Masuk -->
-                    <template x-if="pendingRequests.length > 0">
-                        <div class="space-y-2">
-                            <p class="text-xs font-bold text-slate-700">Permintaan Masuk:</p>
-                            <div class="space-y-2 max-h-40 overflow-y-auto">
-                                <template x-for="p in pendingRequests" :key="p.friendship_id">
-                                    <div class="p-2.5 bg-sky-50/70 border border-sky-100 rounded-xl flex items-center justify-between gap-2">
-                                        <div class="flex items-center gap-2.5 min-w-0 cursor-pointer" @click="openUserProfile(p.id)">
-                                            <img :src="p.avatar_url" class="w-8 h-8 rounded-full object-cover shrink-0">
-                                            <div class="min-w-0">
-                                                <p class="text-xs font-bold text-slate-800 truncate underline" x-text="p.name"></p>
-                                                <p class="text-[10px] text-slate-500" x-text="p.created_at"></p>
-                                            </div>
-                                        </div>
-                                        <button type="button" @click="acceptRequest(p.friendship_id)" 
-                                                class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shrink-0 transition-colors">
-                                            Terima
-                                        </button>
-                                    </div>
-                                </template>
-                            </div>
-                        </div>
-                    </template>
-
-                    <!-- Rekan yang Terhubung -->
-                    <div class="space-y-2">
-                        <p class="text-xs font-bold text-slate-700">Daftar Rekan Terhubung:</p>
-                        <div class="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                            <template x-if="connectedFriends.length === 0">
-                                <div class="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                                    Belum ada rekan terhubung. Gunakan tab 'Cari & Tambah Teman' untuk menambahkan rekan kerja.
-                                </div>
-                            </template>
-
-                            <template x-for="friend in connectedFriends" :key="friend.id">
-                                <div class="p-2.5 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-3 cursor-pointer transition-colors"
-                                     @click="openUserProfile(friend.id)" title="Klik untuk membuka profil">
-                                    <div class="flex items-center gap-3 min-w-0">
-                                        <img :src="friend.avatar_url" class="w-9 h-9 rounded-full object-cover ring-1 ring-slate-200 shrink-0">
-                                        <div class="min-w-0">
-                                            <p class="text-xs font-bold text-slate-800 truncate hover:text-indigo-600 underline decoration-indigo-200" x-text="friend.name"></p>
-                                            <p class="text-[10px] text-slate-500 truncate" x-text="friend.role_title"></p>
-                                        </div>
-                                    </div>
-                                    <span class="text-xs text-indigo-500 font-semibold shrink-0">Lihat Profil →</span>
-                                </div>
-                            </template>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="pt-3 border-t border-slate-100 flex justify-end">
-                    <button type="button" @click="activeModal = null" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors">
-                        Tutup
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- 4. Global Modal Profil Pengguna (Dapat Dilihat Publik, Aman Tanpa Membocorkan Data Sensitif) -->
+    <!-- Global Modal Profil Pengguna (Dapat Dilihat Publik, Aman Tanpa Membocorkan Data Sensitif) -->
     <div x-show="activeModal === 'modal-view-profile'" class="fixed inset-0 z-50 overflow-y-auto" x-cloak>
         <div class="flex items-center justify-center min-h-screen px-4 pt-4 pb-20 text-center sm:p-0">
             <div class="fixed inset-0 bg-slate-900/70 backdrop-blur-xs transition-opacity" @click="activeModal = null"></div>
@@ -1795,43 +1572,6 @@
                             <span class="font-bold text-slate-800"><span x-text="viewProfileData ? viewProfileData.total_workspaces : 0"></span> Aktif</span>
                         </div>
                     </div>
-
-                    <!-- Friendship Status & Action -->
-                    <template x-if="viewProfileData && !viewProfileData.is_self">
-                        <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
-                            <span class="text-xs text-slate-500">Status Relasi:</span>
-                            <div>
-                                <template x-if="viewProfileData.friendship_status === 'friends'">
-                                    <span class="px-3 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
-                                        ✓ Rekan Tim
-                                    </span>
-                                </template>
-                                <template x-if="viewProfileData.friendship_status === 'pending_sent'">
-                                    <span class="px-3 py-1 rounded-lg bg-amber-50 text-amber-700 text-xs font-semibold border border-amber-200">
-                                        Menunggu Persetujuan
-                                    </span>
-                                </template>
-                                <template x-if="viewProfileData.friendship_status === 'pending_received'">
-                                    <form action="<?php echo e(route('friends.store')); ?>" method="POST">
-                                        <?php echo csrf_field(); ?>
-                                        <input type="hidden" name="friend_id" :value="viewProfileData.id">
-                                        <button type="submit" class="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors">
-                                            Terima Pertemanan
-                                        </button>
-                                    </form>
-                                </template>
-                                <template x-if="viewProfileData.friendship_status === 'none'">
-                                    <form action="<?php echo e(route('friends.store')); ?>" method="POST">
-                                        <?php echo csrf_field(); ?>
-                                        <input type="hidden" name="friend_id" :value="viewProfileData.id">
-                                        <button type="submit" class="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-colors">
-                                            + Tambah Rekan
-                                        </button>
-                                    </form>
-                                </template>
-                            </div>
-                        </div>
-                    </template>
                 </div>
 
                 <div class="mt-6 pt-3 border-t border-slate-100 flex justify-end">

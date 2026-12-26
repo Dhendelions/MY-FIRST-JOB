@@ -96,6 +96,9 @@ class DashboardRoleReworkTest extends TestCase
         $response->assertDontSee('>Hubungkan Rekan<', false);
         $response->assertDontSee('Struktur pembukuan terpusat:');
         $response->assertDontSee('>Perusahaan<', false);
+        $response->assertDontSee('Sistem Terpusat');
+        $response->assertDontSee('12 Bulan Operasional');
+        $response->assertDontSee('x-text="kpis.period_label"', false);
 
         // Quick-action & Workspace header "Analitik" and "Pengguna" buttons removed
         // (sidebar links 'Analitik Perusahaan' and 'Manajemen Pengguna' remain intact)
@@ -129,7 +132,7 @@ class DashboardRoleReworkTest extends TestCase
         $emptyResp->assertSee('Laba Tahun Ini');
         $emptyResp->assertSee('Rekan Tim Aktif');
         $emptyResp->assertSee('Belum tersedia');
-        $emptyResp->assertSee('1 Orang'); // Only $this->admin is active non-Owner ($this->owner excluded, $this->inactiveAdmin excluded)
+        $emptyResp->assertSee('2 Orang'); // $this->owner + $this->admin are both active; $this->inactiveAdmin excluded
 
         // Populate Analisa/Rank (Omset 100M, RM 60M => Margin 40M, Cost 10M, stale/legacy Rank!C6 5M)
         // AND record Payroll module salary of 8M in Jan -> single source of truth must use 8M (NOT 8M + 5M)
@@ -161,13 +164,13 @@ class DashboardRoleReworkTest extends TestCase
         // Omzet = Rp 100.000.000
         // Pengeluaran = RM (60M) + Cost (10M) + Payroll (8M) = Rp 78.000.000 (Rank!C6 5M NOT double-counted)
         // Laba (Margin - Cost - Payroll) = 40M - 10M - 8M = Rp 22.000.000
-        // Rekan Tim Aktif = 1 Orang
+        // Rekan Tim Aktif = 2 Orang (Owner aktif + Admin aktif)
         $resp = $this->actingAs($this->owner)->get(route('dashboard'));
         $resp->assertOk();
         $resp->assertSee('Rp 100.000.000');
         $resp->assertSee('Rp 78.000.000');
         $resp->assertSee('Rp 22.000.000');
-        $resp->assertSee('1 Orang');
+        $resp->assertSee('2 Orang');
 
         // JSON KPI endpoint returns exact values for Owner
         $jsonResp = $this->actingAs($this->owner)->getJson(route('dashboard.owner-kpis'));
@@ -176,7 +179,7 @@ class DashboardRoleReworkTest extends TestCase
             ->assertJsonPath('data.omzet.value', 100000000)
             ->assertJsonPath('data.pengeluaran.value', 78000000)
             ->assertJsonPath('data.laba.value', 22000000)
-            ->assertJsonPath('data.rekan_tim.count', 1);
+            ->assertJsonPath('data.rekan_tim.count', 2);
     }
 
     public function test_admin_and_non_owner_never_see_old_cards_or_sensitive_financial_kpis_and_get_403_on_kpi_endpoint(): void

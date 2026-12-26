@@ -172,21 +172,28 @@ class AdminYearSwitchingAndReauthenticationTest extends TestCase
     }
 
     /**
-     * Skenario 5 — Jaringan Rekan Tim:
-     * Leaving workspace towards Jaringan Rekan Tim requires Admin account password.
+     * Skenario 5 — Profil Pengguna & Penolakan Tujuan 'friends' yang Sudah Dihapus:
+     * Leaving workspace towards profile requires Admin account password, while removed 'friends' destination is rejected.
      */
-    public function test_leaving_workspace_towards_friends_requires_admin_account_password()
+    public function test_leaving_workspace_towards_profile_requires_admin_account_password_and_rejects_removed_friends_destination()
     {
         $this->actingAs($this->admin)->post(route('company.year.unlock', 2024), ['password' => 'workspacesecret2024']);
         $group2024 = $this->year2024->monthlyWorkspaces()->first()->group;
 
-        $response = $this->actingAs($this->admin)->postJson(route('groups.leave', $group2024->id), [
+        $removedResp = $this->actingAs($this->admin)->postJson(route('groups.leave', $group2024->id), [
             'destination' => 'friends',
+            'password' => 'adminaccountpass',
+        ]);
+        $removedResp->assertStatus(422);
+
+        $profilePath = route('users.profile', $this->admin->id, false);
+        $response = $this->actingAs($this->admin)->postJson(route('groups.leave', $group2024->id), [
+            'destination' => $profilePath,
             'password' => 'adminaccountpass',
         ]);
 
         $response->assertStatus(200);
-        $response->assertJsonFragment(['redirect' => route('dashboard', ['open' => 'friends'])]);
+        $response->assertJsonFragment(['redirect' => $profilePath]);
         $this->assertFalse($this->year2024->fresh()->isUnlockedForUser($this->admin->id));
     }
 

@@ -2,16 +2,23 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\GroupMember;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\CompanyUserStatisticsService;
 use App\Services\UserDeletionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 
 class CompanyUserController extends Controller
 {
+    public function __construct(
+        private CompanyUserStatisticsService $userStatisticsService
+    ) {
+    }
     /**
      * Authorize that the current authenticated user is Company Owner.
      */
@@ -45,10 +52,10 @@ class CompanyUserController extends Controller
 
         if ($request->filled('role')) {
             $role = strtolower(trim($request->input('role')));
-            if (in_array($role, ['owner', 'admin'], true)) {
-                $query->where(function ($q) use ($role) {
-                    $q->where('role', $role)->orWhere('role_title', $role);
-                });
+            if ($role === 'owner') {
+                $query->whereRaw("LOWER(TRIM(COALESCE(role, 'admin'))) = 'owner'");
+            } elseif ($role === 'admin') {
+                $query->whereRaw("LOWER(TRIM(COALESCE(role, 'admin'))) != 'owner'");
             }
         }
 
@@ -63,13 +70,14 @@ class CompanyUserController extends Controller
 
         $users = $query->orderBy('created_at', 'desc')->paginate(15)->withQueryString();
 
-        $stats = [
-            'total' => User::count(),
-            'owners' => User::where('role', 'owner')->orWhere('role_title', 'Owner')->count(),
-            'admins' => User::where('role', 'admin')->orWhere('role_title', 'Admin')->count(),
-            'active' => User::where('is_active', true)->count(),
-            'inactive' => User::where('is_active', false)->count(),
-        ];
+        $stats = $this->userStatisticsService->getSummary();
+
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json([
+                'stats' => $stats,
+                'table_html' => view('company.users.partials.table', compact('users'))->render(),
+            ]);
+        }
 
         return view('company.users.index', compact('users', 'stats'));
     }
@@ -99,22 +107,26 @@ class CompanyUserController extends Controller
         ]);
 
         $role = strtolower($validated['role']);
-        $user = User::create([
-            'name' => trim($validated['name']),
-            'email' => strtolower(trim($validated['email'])),
-            'role' => $role,
-            'role_title' => ucfirst($role),
-            'password' => Hash::make($validated['password']),
-            'whatsapp' => $request->filled('whatsapp') ? trim($request->input('whatsapp')) : null,
-            'is_active' => true,
-        ]);
+        $user = DB::transaction(function () use ($validated, $request, $role, $currentUser) {
+            $created = User::create([
+                'name' => trim($validated['name']),
+                'email' => strtolower(trim($validated['email'])),
+                'role' => $role,
+                'role_title' => ucfirst($role),
+                'password' => Hash::make($validated['password']),
+                'whatsapp' => $request->filled('whatsapp') ? trim($request->input('whatsapp')) : null,
+                'is_active' => true,
+            ]);
 
-        ActivityLogger::log('user_created', "Pengguna baru '{$user->name}' ({$user->email}) dibuat dengan peran {$user->role_title}.", $user, [
-            'name' => $user->name,
-            'email' => $user->email,
-            'role' => $user->role,
-            'is_active' => true,
-        ], $currentUser);
+            ActivityLogger::log('user_created', "Pengguna baru '{$created->name}' ({$created->email}) dibuat dengan peran {$created->role_title}.", $created, [
+                'name' => $created->name,
+                'email' => $created->email,
+                'role' => $created->role,
+                'is_active' => true,
+            ], $currentUser);
+
+            return $created;
+        }, 3);
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -151,20 +163,22 @@ class CompanyUserController extends Controller
             'whatsapp' => $user->whatsapp,
         ];
 
-        $user->update([
-            'name' => trim($validated['name']),
-            'email' => strtolower(trim($validated['email'])),
-            'whatsapp' => $request->filled('whatsapp') ? trim($request->input('whatsapp')) : null,
-        ]);
+        DB::transaction(function () use ($user, $validated, $request, $before, $currentUser) {
+            $user->update([
+                'name' => trim($validated['name']),
+                'email' => strtolower(trim($validated['email'])),
+                'whatsapp' => $request->filled('whatsapp') ? trim($request->input('whatsapp')) : null,
+            ]);
 
-        ActivityLogger::log('user_updated', "Informasi pengguna '{$user->name}' diperbarui.", $user, [
-            'before' => $before,
-            'after' => [
-                'name' => $user->name,
-                'email' => $user->email,
-                'whatsapp' => $user->whatsapp,
-            ],
-        ], $currentUser);
+            ActivityLogger::log('user_updated', "Informasi pengguna '{$user->name}' diperbarui.", $user, [
+                'before' => $before,
+                'after' => [
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'whatsapp' => $user->whatsapp,
+                ],
+            ], $currentUser);
+        }, 3);
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -192,7 +206,8 @@ class CompanyUserController extends Controller
         ]);
 
         $newRole = strtolower($validated['role']);
-        $oldRole = strtolower($user->role ?? $user->role_title ?? 'admin');
+        $user->refresh();
+        $oldRole = $user->isOwner() ? 'owner' : 'admin';
 
         if ($oldRole === $newRole) {
             return back()->with('info', "Pengguna {$user->name} sudah memiliki peran {$user->role_title}.");
@@ -208,20 +223,22 @@ class CompanyUserController extends Controller
             abort(422, 'Tidak dapat menurunkan peran Owner terakhir. Perusahaan wajib memiliki minimal satu Owner aktif.');
         }
 
-        $user->update([
-            'role' => $newRole,
-            'role_title' => ucfirst($newRole),
-        ]);
+        DB::transaction(function () use ($user, $newRole, $oldRole, $currentUser) {
+            $user->update([
+                'role' => $newRole,
+                'role_title' => $newRole === 'owner' ? 'Owner' : 'Admin',
+            ]);
 
-        // Keep group_members table synchronized with authoritative user role
-        \App\Models\GroupMember::where('user_id', $user->id)->update([
-            'role' => $newRole === 'owner' ? 'owner' : 'admin',
-        ]);
+            // Keep group_members table synchronized with authoritative user role
+            GroupMember::where('user_id', $user->id)->update([
+                'role' => $newRole === 'owner' ? 'owner' : 'admin',
+            ]);
 
-        ActivityLogger::log('role_changed', "Peran pengguna '{$user->name}' diubah dari " . ucfirst($oldRole) . " menjadi " . ucfirst($newRole) . ".", $user, [
-            'old_role' => $oldRole,
-            'new_role' => $newRole,
-        ], $currentUser);
+            ActivityLogger::log('role_changed', "Peran pengguna '{$user->name}' diubah dari " . ucfirst($oldRole) . " menjadi " . ucfirst($newRole) . ".", $user, [
+                'old_role' => $oldRole,
+                'new_role' => $newRole,
+            ], $currentUser);
+        }, 3);
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -252,16 +269,18 @@ class CompanyUserController extends Controller
             abort(422, 'Tidak dapat menonaktifkan Owner terakhir. Perusahaan wajib memiliki minimal satu Owner aktif.');
         }
 
-        $user->update(['is_active' => $newStatus]);
-
-        $action = $newStatus ? 'user_activated' : 'user_deactivated';
         $desc = $newStatus
             ? "Akun pengguna '{$user->name}' diaktifkan kembali."
             : "Akun pengguna '{$user->name}' dinonaktifkan.";
 
-        ActivityLogger::log($action, $desc, $user, [
-            'is_active' => $newStatus,
-        ], $currentUser);
+        DB::transaction(function () use ($user, $newStatus, $desc, $currentUser) {
+            $user->update(['is_active' => $newStatus]);
+
+            $action = $newStatus ? 'user_activated' : 'user_deactivated';
+            ActivityLogger::log($action, $desc, $user, [
+                'is_active' => $newStatus,
+            ], $currentUser);
+        }, 3);
 
         if ($request->wantsJson()) {
             return response()->json([

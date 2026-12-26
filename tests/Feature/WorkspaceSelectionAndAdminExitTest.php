@@ -190,7 +190,7 @@ class WorkspaceSelectionAndAdminExitTest extends TestCase
             ->assertJsonPath('redirect', route('group.workspace', [$group->id, $sheet->id]));
 
         $this->actingAs($admin)
-            ->get(route('dashboard', ['open' => 'friends']))
+            ->get(route('dashboard'))
             ->assertOk();
         $this->assertFalse(session()->has('admin_workspace_auth'));
 

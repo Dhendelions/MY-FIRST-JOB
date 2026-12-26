@@ -287,7 +287,7 @@ class GroupController extends Controller
         }
 
         abort_unless(
-            $isLogout || $destination === 'friends' || (
+            $isLogout || (
                 is_array($parsedDestination)
                 && (!isset($parsedDestination['host']) || $isSameHost)
                 && str_starts_with($decodedPath, '/')
@@ -337,9 +337,7 @@ class GroupController extends Controller
             return redirect()->route('login');
         }
 
-        $targetUrl = $destination === 'friends'
-            ? route('dashboard', ['open' => 'friends'])
-            : $destination;
+        $targetUrl = $destination;
 
         if ($request->expectsJson() || $request->wantsJson()) {
             return response()->json(['status' => 'success', 'redirect' => $targetUrl]);

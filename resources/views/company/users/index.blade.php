@@ -5,6 +5,73 @@
      x-data="{
         activeUserModal: null,
         selectedUser: null,
+        filters: {
+            search: @js((string) request('search', '')),
+            role: @js((string) request('role', '')),
+            status: @js((string) request('status', ''))
+        },
+        stats: @js($stats),
+        isFiltering: false,
+        filterDebounceTimer: null,
+        fetchUsers(targetUrl = null) {
+            const url = targetUrl
+                ? new URL(targetUrl, window.location.origin)
+                : new URL('{{ route('company.users.index') }}', window.location.origin);
+
+            if (!targetUrl) {
+                url.search = '';
+                if (this.filters.search.trim() !== '') {
+                    url.searchParams.set('search', this.filters.search.trim());
+                }
+                if (this.filters.role !== '') {
+                    url.searchParams.set('role', this.filters.role);
+                }
+                if (this.filters.status !== '') {
+                    url.searchParams.set('status', this.filters.status);
+                }
+            } else {
+                this.filters.search = url.searchParams.get('search') || '';
+                this.filters.role = url.searchParams.get('role') || '';
+                this.filters.status = url.searchParams.get('status') || '';
+            }
+
+            this.isFiltering = true;
+            fetch(url.toString(), {
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                }
+            })
+            .then(r => {
+                if (!r.ok) throw new Error('Gagal memuat data pengguna');
+                return r.json();
+            })
+            .then(data => {
+                if (data.stats) {
+                    this.stats = data.stats;
+                }
+                if (typeof data.table_html === 'string' && this.$refs.usersTableContainer) {
+                    this.$refs.usersTableContainer.innerHTML = data.table_html;
+                }
+                window.history.replaceState({}, '', url.toString());
+            })
+            .catch(() => {})
+            .finally(() => {
+                this.isFiltering = false;
+            });
+        },
+        scheduleSearchFetch() {
+            clearTimeout(this.filterDebounceTimer);
+            this.filterDebounceTimer = setTimeout(() => {
+                this.fetchUsers();
+            }, 300);
+        },
+        handlePaginationClick(event) {
+            const link = event.target.closest('a[href]');
+            if (!link || !link.getAttribute('href')) return;
+            event.preventDefault();
+            this.fetchUsers(link.getAttribute('href'));
+        },
         userForm: {
             id: null,
             name: '',
@@ -38,52 +105,37 @@
 
     <!-- HEADER SECTION -->
     <div class="bg-white border-b border-slate-200 px-4 sm:px-6 py-5 shrink-0 shadow-2xs">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-                <div class="flex items-center gap-2 text-xs font-semibold text-sky-600 mb-1">
-                    <span>PT Dadhen Mandiri</span>
-                    <span class="text-slate-300">/</span>
-                    <span class="text-slate-700">Manajemen Perusahaan</span>
-                </div>
-                <h1 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-                    <svg class="w-6 h-6 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
-                    Manajemen Pengguna
-                </h1>
-                <p class="text-xs sm:text-sm text-slate-500 mt-1">
-                    Kelola akun seluruh personil, hak akses Owner dan Admin, status keaktifan, dan kredensial keamanan.
-                </p>
-            </div>
-
-            <div class="flex items-center gap-2.5">
-                <button @click="openAddUser()"
-                        class="px-4 py-2.5 rounded-xl bg-[#142B4A] hover:bg-[#1B355A] text-white text-xs sm:text-sm font-bold shadow-xs flex items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path></svg>
-                    + Tambah Pengguna
-                </button>
-            </div>
+        <div>
+            <h1 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
+                <svg class="w-6 h-6 text-sky-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
+                <span>Manajemen Pengguna</span>
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-500 mt-1">
+                Kelola akun seluruh personil, hak akses Owner dan Admin, status keaktifan, dan kredensial keamanan.
+            </p>
         </div>
 
         <!-- KPI SUMMARY STATS -->
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5">
-            <div class="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl">
-                <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Akun</p>
-                <p class="text-lg font-black text-slate-900 mt-0.5">{{ $stats['total'] }}</p>
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mt-5 items-stretch">
+            <div class="h-full min-h-[84px] p-4 bg-slate-50 border border-slate-200/80 rounded-xl flex flex-col justify-between">
+                <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Akun</p>
+                <p class="text-2xl font-black text-slate-900 tabular-nums mt-1.5" x-text="stats.total">{{ $stats['total'] }}</p>
             </div>
-            <div class="p-3.5 bg-amber-50/60 border border-amber-200/70 rounded-xl">
-                <p class="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">Owner</p>
-                <p class="text-lg font-black text-amber-900 mt-0.5">{{ $stats['owners'] }}</p>
+            <div class="h-full min-h-[84px] p-4 bg-amber-50/70 border border-amber-200/80 rounded-xl flex flex-col justify-between">
+                <p class="text-[11px] font-bold text-amber-700 uppercase tracking-wider">Owner</p>
+                <p class="text-2xl font-black text-amber-900 tabular-nums mt-1.5" x-text="stats.owners">{{ $stats['owners'] }}</p>
             </div>
-            <div class="p-3.5 bg-sky-50/60 border border-sky-200/70 rounded-xl">
-                <p class="text-[11px] font-semibold text-sky-700 uppercase tracking-wider">Admin</p>
-                <p class="text-lg font-black text-sky-900 mt-0.5">{{ $stats['admins'] }}</p>
+            <div class="h-full min-h-[84px] p-4 bg-sky-50/70 border border-sky-200/80 rounded-xl flex flex-col justify-between">
+                <p class="text-[11px] font-bold text-sky-700 uppercase tracking-wider">Admin</p>
+                <p class="text-2xl font-black text-sky-900 tabular-nums mt-1.5" x-text="stats.admins">{{ $stats['admins'] }}</p>
             </div>
-            <div class="p-3.5 bg-emerald-50/60 border border-emerald-200/70 rounded-xl">
-                <p class="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Aktif</p>
-                <p class="text-lg font-black text-emerald-900 mt-0.5">{{ $stats['active'] }}</p>
+            <div class="h-full min-h-[84px] p-4 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex flex-col justify-between">
+                <p class="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">Aktif</p>
+                <p class="text-2xl font-black text-emerald-900 tabular-nums mt-1.5" x-text="stats.active">{{ $stats['active'] }}</p>
             </div>
-            <div class="p-3.5 bg-rose-50/60 border border-rose-200/70 rounded-xl">
-                <p class="text-[11px] font-semibold text-rose-700 uppercase tracking-wider">Nonaktif</p>
-                <p class="text-lg font-black text-rose-900 mt-0.5">{{ $stats['inactive'] }}</p>
+            <div class="h-full min-h-[84px] p-4 bg-rose-50/70 border border-rose-200/80 rounded-xl flex flex-col justify-between col-span-2 sm:col-span-1">
+                <p class="text-[11px] font-bold text-rose-700 uppercase tracking-wider">Nonaktif</p>
+                <p class="text-2xl font-black text-rose-900 tabular-nums mt-1.5" x-text="stats.inactive">{{ $stats['inactive'] }}</p>
             </div>
         </div>
     </div>
@@ -91,178 +143,56 @@
     <!-- MAIN CONTENT -->
     <div class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
 
-        <!-- FILTER & SEARCH BAR -->
-        <form action="{{ route('company.users.index') }}" method="GET" class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center gap-3">
+        <!-- AUTOMATIC FILTER & SEARCH BAR -->
+        <form action="{{ route('company.users.index') }}" method="GET" @submit.prevent="fetchUsers()"
+              class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center gap-3">
             <div class="flex-1 min-w-[220px]">
                 <div class="relative">
                     <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                     </div>
-                    <input type="text" name="search" value="{{ request('search') }}" placeholder="Cari nama, email, whatsapp..."
+                    <input type="text" name="search" x-model="filters.search" @input="scheduleSearchFetch()"
+                           placeholder="Cari nama, email, whatsapp..."
                            class="w-full pl-9 pr-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-sky-500 focus:outline-none">
                 </div>
             </div>
 
-            <div class="w-36">
-                <select name="role" onchange="this.form.submit()" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-sky-500 focus:outline-none">
+            <div class="w-full sm:w-40">
+                <select name="role" x-model="filters.role" @change="fetchUsers()"
+                        class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-sky-500 focus:outline-none">
                     <option value="">Semua Peran</option>
-                    <option value="owner" {{ request('role') === 'owner' ? 'selected' : '' }}>Owner</option>
-                    <option value="admin" {{ request('role') === 'admin' ? 'selected' : '' }}>Admin</option>
+                    <option value="owner">Owner</option>
+                    <option value="admin">Admin</option>
                 </select>
             </div>
 
-            <div class="w-36">
-                <select name="status" onchange="this.form.submit()" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-sky-500 focus:outline-none">
+            <div class="w-full sm:w-40">
+                <select name="status" x-model="filters.status" @change="fetchUsers()"
+                        class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-sky-500 focus:outline-none">
                     <option value="">Semua Status</option>
-                    <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>Aktif</option>
-                    <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>Nonaktif</option>
+                    <option value="active">Aktif</option>
+                    <option value="inactive">Nonaktif</option>
                 </select>
             </div>
 
-            <button type="submit" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer">
-                Filter
-            </button>
-            @if(request()->anyFilled(['search', 'role', 'status']))
-                <a href="{{ route('company.users.index') }}" class="px-3 py-2 text-xs text-slate-500 hover:text-slate-800 transition-colors">
-                    Reset
-                </a>
-            @endif
+            <div x-show="isFiltering" x-cloak class="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200">
+                <span class="w-3.5 h-3.5 border-2 border-sky-600 border-t-transparent rounded-full animate-spin"></span>
+                <span>Memuat...</span>
+            </div>
         </form>
 
         <!-- USERS TABLE -->
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div class="overflow-x-auto">
-                <table class="w-full text-left text-xs sm:text-sm">
-                    <thead>
-                        <tr class="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold text-[11px] uppercase tracking-wider">
-                            <th class="py-3 px-4">Pengguna</th>
-                            <th class="py-3 px-4">Kontak</th>
-                            <th class="py-3 px-4">Peran</th>
-                            <th class="py-3 px-4">Status</th>
-                            <th class="py-3 px-4">Terdaftar</th>
-                            <th class="py-3 px-4">Terakhir Aktif</th>
-                            <th class="py-3 px-4 text-right">Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                        @forelse($users as $u)
-                            @php
-                                $isOwner = $u->isOwner();
-                                $isActive = $u->isActive();
-                            @endphp
-                            <tr class="hover:bg-slate-50/60 transition-colors">
-                                <td class="py-3.5 px-4">
-                                    <div class="flex items-center gap-3">
-                                        <div class="w-9 h-9 rounded-xl {{ $isOwner ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-sky-100 text-sky-800 border border-sky-200' }} flex items-center justify-center font-bold text-xs shrink-0">
-                                            {{ strtoupper(substr($u->name, 0, 2)) }}
-                                        </div>
-                                        <div>
-                                            <p class="font-bold text-slate-900 leading-tight">{{ $u->name }}</p>
-                                            <p class="text-[11px] text-slate-400">ID: #{{ $u->id }}</p>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="py-3.5 px-4 text-slate-600">
-                                    <p class="font-mono text-xs">{{ $u->email }}</p>
-                                    @if($u->whatsapp)
-                                        <p class="text-[11px] text-slate-400 mt-0.5">{{ $u->whatsapp }}</p>
-                                    @endif
-                                </td>
-                                <td class="py-3.5 px-4">
-                                    @if($isOwner)
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                                            <svg class="w-3 h-3 text-amber-600" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>
-                                            OWNER
-                                        </span>
-                                    @else
-                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 border border-sky-200">
-                                            ADMIN
-                                        </span>
-                                    @endif
-                                </td>
-                                <td class="py-3.5 px-4">
-                                    @if($isActive)
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                                            Aktif
-                                        </span>
-                                    @else
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                                            Nonaktif
-                                        </span>
-                                    @endif
-                                </td>
-                                <td class="py-3.5 px-4 text-slate-500 text-xs">
-                                    {{ $u->created_at ? $u->created_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i') : '-' }}
-                                </td>
-                                <td class="py-3.5 px-4 text-slate-500 text-xs">
-                                    {{ $u->last_active_at ? $u->last_active_at->setTimezone('Asia/Jakarta')->format('d M Y, H:i') : 'Belum pernah' }}
-                                </td>
-                                <td class="py-3.5 px-4 text-right">
-                                    <div class="flex items-center justify-end gap-1.5">
-                                        <button @click="openEditUser({{ json_encode($u) }})"
-                                                title="Edit Informasi"
-                                                class="p-1.5 text-slate-400 hover:text-sky-600 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer">
-                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
-                                        </button>
-
-                                        <button @click="openChangeRole({{ json_encode($u) }})"
-                                                title="Ubah Peran"
-                                                class="p-1.5 text-slate-400 hover:text-amber-600 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer">
-                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
-                                        </button>
-
-                                        <button @click="openResetPassword({{ json_encode($u) }})"
-                                                title="Reset Password"
-                                                class="p-1.5 text-slate-400 hover:text-purple-600 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer">
-                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path></svg>
-                                        </button>
-
-                                        @if(Auth::id() !== $u->id)
-                                            <form action="{{ route('company.users.toggle-status', $u->id) }}" method="POST" class="inline" onsubmit="return confirm('{{ $isActive ? 'Nonaktifkan akun pengguna ini?' : 'Aktifkan kembali akun pengguna ini?' }}')">
-                                                @csrf
-                                                <button type="submit"
-                                                        title="{{ $isActive ? 'Nonaktifkan Akun' : 'Aktifkan Akun' }}"
-                                                        class="p-1.5 text-slate-400 {{ $isActive ? 'hover:text-rose-600' : 'hover:text-emerald-600' }} rounded-lg hover:bg-slate-100 transition-colors cursor-pointer">
-                                                    @if($isActive)
-                                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"></path></svg>
-                                                    @else
-                                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                                                    @endif
-                                                </button>
-                                            </form>
-
-                                            <form action="{{ route('company.users.destroy', $u->id) }}" method="POST" class="inline" onsubmit="return confirm('Hapus akun {{ addslashes($u->name) }}? Tindakan ini hanya menghapus data personal dan relasi akun, tetapi tidak menghapus workspace atau data organisasi yang dibagikan.')">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit"
-                                                        title="Hapus Akun"
-                                                        class="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors cursor-pointer">
-                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-                                                </button>
-                                            </form>
-                                        @endif
-                                    </div>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="7" class="py-10 text-center text-slate-400 text-xs">
-                                    Tidak ada pengguna ditemukan dengan kriteria pencarian ini.
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
+        <div class="relative bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div x-show="isFiltering" x-cloak class="absolute inset-0 bg-white/60 backdrop-blur-[1px] z-10 flex items-center justify-center">
+                <div class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 shadow-sm text-xs font-bold text-[#142B4A]">
+                    <span class="w-4 h-4 border-2 border-[#142B4A] border-t-transparent rounded-full animate-spin"></span>
+                    <span>Memperbarui daftar pengguna...</span>
+                </div>
             </div>
 
-            <!-- PAGINATION -->
-            @if($users->hasPages())
-                <div class="p-4 border-t border-slate-100 bg-slate-50/50">
-                    {{ $users->links() }}
-                </div>
-            @endif
+            <div x-ref="usersTableContainer" @click="handlePaginationClick($event)">
+                @include('company.users.partials.table', ['users' => $users])
+            </div>
         </div>
     </div>
 

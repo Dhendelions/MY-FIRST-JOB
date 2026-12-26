@@ -48,8 +48,6 @@
         <div class="flex flex-wrap items-center justify-between gap-2 px-1">
             <div class="flex items-center gap-2 text-xs text-[#7B8794]">
                 <span class="font-bold text-[#142B4A] uppercase tracking-wider">Ringkasan Eksekutif</span>
-                <span>&bull;</span>
-                <span class="font-mono font-semibold text-[#526780]" x-text="kpis.period_label"></span>
             </div>
             <button type="button"
                     @click="refreshKpis()"
@@ -128,7 +126,7 @@
                 <p class="text-[10px] text-[#7B8794] mt-0.5 truncate" x-text="'Sumber: ' + kpis.laba.source"></p>
             </div>
 
-            <!-- KPI 4: Rekan Tim Aktif (Users table: non-Owner active accounts) -->
+            <!-- KPI 4: Rekan Tim Aktif (Users table: all active accounts) -->
             <div class="dashboard-kpi-card group relative bg-white rounded-2xl p-5 border border-[#E5EAF0] shadow-xs hover:border-indigo-300 hover:shadow-card-hover transition-all duration-200 ease-out hover:-translate-y-0.5 reveal-on-scroll overflow-hidden">
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-xs font-bold text-[#7B8794] uppercase tracking-wider">Rekan Tim Aktif</span>
@@ -157,10 +155,6 @@
     <div class="workspace-overview-panel bg-white rounded-2xl border border-[#E5EAF0] shadow-xs p-6 space-y-6 reveal-on-scroll">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E5EAF0]">
             <div class="flex flex-wrap items-center gap-2.5">
-                <span class="px-2.5 py-0.5 rounded-full bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] font-bold text-[11px] inline-flex items-center gap-1.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-[#142B4A] animate-pulse"></span>
-                    Sistem Terpusat
-                </span>
                 <h2 class="text-lg font-bold text-[#263445] tracking-tight">Ruang Kerja Perusahaan Dadhen Mandiri</h2>
             </div>
 
@@ -207,8 +201,8 @@
                      @endif>
                     
                     <div class="relative z-10 space-y-4">
-                        <!-- Card Header: Workspace Icon, Workspace Name, Member Count & Status -->
-                        <div class="flex items-start justify-between gap-3">
+                        <!-- Card Header: Workspace Icon, Workspace Name & Status -->
+                        <div class="flex items-center justify-between gap-3">
                             <div class="flex items-center gap-3 min-w-0">
                                 <div class="w-12 h-12 rounded-xl {{ $isAdminArchived ? 'bg-slate-200 text-slate-500 border border-slate-300' : 'bg-gradient-to-br from-[#315E91] to-[#1E3E66] text-white shadow-xs group-hover:scale-105' }} flex items-center justify-center font-extrabold text-base transition-all duration-200 shrink-0">
                                     @if($isAdminArchived)
@@ -221,12 +215,6 @@
                                     <h3 class="font-extrabold text-[#263445] text-base {{ $isAdminArchived ? 'text-slate-500' : 'group-hover:text-[#315E91]' }} transition-colors tracking-tight truncate" aria-label="Workspace {{ $opY->year }}">
                                         Ruang Kerja {{ $opY->year }}
                                     </h3>
-                                    <p class="text-xs text-[#7B8794] mt-0.5 font-medium flex items-center gap-1.5">
-                                        <svg class="w-3.5 h-3.5 text-[#526780]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
-                                        <span>{{ $totalMembers }} Anggota</span>
-                                        <span>&bull;</span>
-                                        <span>12 Bulan Operasional</span>
-                                    </p>
                                 </div>
                             </div>
 

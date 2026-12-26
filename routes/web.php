@@ -44,13 +44,6 @@ Route::middleware(['auth', EnsureWorkspaceAdminReauthentication::class, EnsureWo
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/dashboard/owner-kpis', [DashboardController::class, 'ownerKpis'])->name('dashboard.owner-kpis');
     
-    // Friends & Colleague Networking
-    Route::get('/friends/search', [DashboardController::class, 'searchFriends'])->name('friends.search');
-    Route::get('/friends/list', [DashboardController::class, 'getFriendsData'])->name('friends.list');
-    Route::post('/friends', [DashboardController::class, 'addFriend'])->name('friends.store');
-    Route::post('/friends/{friendship}/accept', [DashboardController::class, 'acceptFriend'])->name('friends.accept');
-    Route::delete('/friends/{friendship}', [DashboardController::class, 'removeFriend'])->name('friends.remove');
-    
     // User Profile (Public Viewable Profile)
     Route::get('/users/{user}/profile', [DashboardController::class, 'showProfile'])->name('users.profile');
     

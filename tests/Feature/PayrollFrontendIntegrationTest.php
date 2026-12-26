@@ -101,11 +101,9 @@ class PayrollFrontendIntegrationTest extends TestCase
         $resp->assertSee('Buka Analisa');
         $resp->assertSee('Payroll');
         $resp->assertSee('Manajemen absensi, borongan, dan penggajian karyawan.');
-        $resp->assertSee('Absensi');
-        $resp->assertSee('Borongan');
-        $resp->assertSee('THR');
         $resp->assertSee('Buka Payroll');
-        $resp->assertSee('4 Lembar Kerja');
+        $resp->assertDontSee('4 Lembar Kerja');
+        $resp->assertDontSee('Daftar Lembar Kerja');
 
         // Year overview page points "Buka Bulan" to monthly selection page
         $yearResp = $this->actingAs($this->owner)->get(route('company.year', 2027));
