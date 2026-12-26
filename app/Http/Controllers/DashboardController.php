@@ -11,15 +11,19 @@ use App\Models\SpreadsheetCell;
 use App\Models\Friendship;
 use App\Models\User;
 use App\Models\Notification;
+use App\Services\DashboardKpiService;
 
 class DashboardController extends Controller
 {
     /**
-     * Dashboard Overview View with Real-time KPIs & Workspace Catalog from Database.
+     * Dashboard Overview View with role-based KPIs & Company Workspace Catalog from Database.
      */
     public function index()
     {
         $user = Auth::user();
+        if ($user) {
+            $user->refresh();
+        }
 
         // Admin workspace re-authentication safety: returning to dashboard clears all active workspace unlocks
         if ($user && $user->isAdmin()) {
@@ -45,30 +49,18 @@ class DashboardController extends Controller
         }
 
         $userGroupIds = $user->groups()->pluck('fisheries_groups.id');
-
-        // 2. Real-Time KPI Statistics (Purely based on user's actual database records)
-        $totalWorkspaces = $userGroupIds->count();
-        $totalSheetsCount = SpreadsheetSheet::whereIn('group_id', $userGroupIds)->count();
-
-        $sheetIds = SpreadsheetSheet::whereIn('group_id', $userGroupIds)->pluck('id');
-        $totalRecordedCells = 0;
-        if ($sheetIds->isNotEmpty()) {
-            $totalRecordedCells = SpreadsheetCell::whereHas('row', function ($q) use ($sheetIds) {
-                $q->whereIn('sheet_id', $sheetIds);
-            })->whereNotNull('value')->where('value', '!=', '')->count();
-        }
-
         $totalMembers = GroupMember::whereIn('group_id', $userGroupIds)->where('status', 'Aktif')->count();
 
-        $totalFriends = Friendship::where(function ($q) use ($user) {
-            $q->where('user_id', $user->id)->orWhere('friend_id', $user->id);
-        })->where('status', 'accepted')->count();
+        // Owner-only Executive KPIs (strictly guarded server-side; non-Owners receive null)
+        $ownerKpis = ($user && $user->isOwner() && $user->isActive())
+            ? app(DashboardKpiService::class)->getOwnerDashboardKpis($user)
+            : null;
 
-        // 3. User notifications from database
+        // User notifications from database
         $notifications = $user->notifications()->take(10)->get();
         $unreadCount = $user->unreadNotifications()->count();
 
-        // 4. Centralized Company Workspace: Operational Years & Monthly Workspaces
+        // Centralized Company Workspace: Operational Years & Monthly Workspaces
         $operationalYears = \App\Models\OperationalYear::with(['monthlyWorkspaces.group.sheets'])
             ->orderBy('year', 'desc')
             ->get();
@@ -76,14 +68,36 @@ class DashboardController extends Controller
         return view('dashboard', compact(
             'user',
             'operationalYears',
-            'totalWorkspaces',
-            'totalSheetsCount',
-            'totalRecordedCells',
             'totalMembers',
-            'totalFriends',
+            'ownerKpis',
             'notifications',
             'unreadCount',
         ));
+    }
+
+    /**
+     * Owner-only JSON KPI endpoint for real-time executive summary retrieval.
+     */
+    public function ownerKpis(Request $request)
+    {
+        $user = Auth::user();
+        if ($user) {
+            $user->refresh();
+        }
+
+        abort_unless(
+            $user && $user->isOwner() && $user->isActive(),
+            403,
+            'Akses ditolak: Ringkasan KPI eksekutif hanya dapat diakses oleh Owner aktif.'
+        );
+
+        $year = $request->filled('year') ? (int) $request->query('year') : null;
+        $kpis = app(DashboardKpiService::class)->getOwnerDashboardKpis($user, $year);
+
+        return response()->json([
+            'status' => 'success',
+            'data' => $kpis,
+        ]);
     }
 
     /**

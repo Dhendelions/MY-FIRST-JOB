@@ -19,7 +19,7 @@ class OktAnalisaTemplateImporter
 
     public function import(FisheriesGroup $group, ?string $path = null): void
     {
-        $path ??= base_path('DATA & TEMPLATE EXCELL/Okt Analisa .xlsx');
+        $path ??= $this->resolveDefaultTemplatePath();
         if (!is_file($path) || !is_readable($path)) {
             throw new \RuntimeException('File template XLSX tidak ditemukan atau tidak dapat dibaca.');
         }
@@ -219,5 +219,21 @@ class OktAnalisaTemplateImporter
 
         $calc = (int) round(($excelWidth > 0 ? $excelWidth : $defaultColumnWidth) * 9.5 + 16);
         return max(110, min(500, $calc));
+    }
+
+    private function resolveDefaultTemplatePath(): string
+    {
+        $candidates = [
+            base_path('DATA & TEMPLATE EXCELL/Analisa.xlsx'),
+            base_path('DATA & TEMPLATE EXCELL/Okt Analisa .xlsx'),
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate) && is_readable($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return $candidates[0];
     }
 }

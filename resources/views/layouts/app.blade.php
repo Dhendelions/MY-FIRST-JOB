@@ -990,19 +990,19 @@
     <!-- SIDEBAR KIRI (Navy Blue with Gentle Gradient, Resizable & Collapsible on Desktop) -->
     <aside :class="[
                mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full',
-               isResizingSidebar ? 'transition-none' : 'transition-all duration-200 ease-in-out'
+               isResizingSidebar ? 'transition-none' : 'transition-[width,transform] duration-200 ease-in-out'
            ]"
            :style="isDesktopViewport
                ? (desktopSidebarCollapsed
                    ? 'width: 0px; min-width: 0px; overflow: hidden; border-right-width: 0;'
                    : 'width: ' + desktopSidebarWidth + 'px;')
                : ''"
-           class="fixed inset-y-0 left-0 z-50 w-72 sidebar-navy-gradient text-white lg:static lg:translate-x-0 lg:shrink-0 flex flex-col border-r border-[#1D3A63] shadow-md relative">
+           class="fixed inset-y-0 left-0 z-50 w-72 sidebar-navy-gradient text-white lg:static lg:translate-x-0 lg:shrink-0 flex flex-col border-r border-[#1D3A63] shadow-md relative overflow-x-hidden">
         
         <!-- Header Brand -->
-        <div class="h-20 flex items-center px-5 gap-3 border-b border-white/10 bg-white/5 shrink-0">
-            <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-[#315E91] to-[#173052] border border-white/20 flex items-center justify-center shadow-xs text-white font-black text-xl tracking-wider shrink-0">
-                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div class="h-16 flex items-center px-5 gap-3 border-b border-white/10 bg-white/5 shrink-0">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-[#315E91] to-[#173052] border border-white/20 flex items-center justify-center shadow-xs text-white font-black text-lg tracking-wider shrink-0">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
                 </svg>
             </div>
@@ -1012,6 +1012,14 @@
                 </span>
                 <p class="text-xs text-sky-200/80 font-medium whitespace-nowrap">Spreadsheet Kolaboratif</p>
             </div>
+            <button type="button"
+                    @click="mobileSidebarOpen = false"
+                    class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl text-sky-200 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+                    aria-label="Tutup navigasi">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+            </button>
         </div>
 
         <!-- Desktop Resize Drag Handle (Right Edge) -->
@@ -1088,7 +1096,6 @@
             <div x-data="{ openYear: {{ $currentGroupYearId ? $currentGroupYearId : ($sidebarYears->first()?->id ?? 'null') }} }">
                 <div class="px-3 mb-2 flex items-center justify-between">
                     <p class="text-[11px] font-bold text-sky-200/70 uppercase tracking-wider">Tahun Operasional</p>
-                    <span class="text-[10px] font-mono text-sky-200 bg-white/10 px-2 py-0.5 rounded-full border border-white/10 font-semibold">Perusahaan</span>
                 </div>
 
                 <div class="space-y-2 max-h-72 overflow-y-auto overscroll-contain pr-1" style="scrollbar-gutter: stable;">
@@ -1225,53 +1232,53 @@
         
         <!-- TOPBAR -->
         <header class="h-16 navbar-glass px-4 sm:px-6 flex items-center justify-between sticky top-0 z-[100] shrink-0">
-            <div class="flex items-center gap-2.5 sm:gap-3">
+            <div class="flex items-center gap-3 min-w-0">
                 <!-- Mobile sidebar toggle -->
-                <button @click="mobileSidebarOpen = !mobileSidebarOpen" class="lg:hidden p-2 rounded-xl text-[#526780] hover:bg-[#F5F7FA]" aria-label="Buka navigasi">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                <button type="button"
+                        @click="mobileSidebarOpen = !mobileSidebarOpen"
+                        class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl border border-[#E5EAF0] bg-[#F5F7FA] text-[#263445] hover:bg-slate-200/70 hover:text-[#142B4A] transition-all duration-200 shrink-0"
+                        :aria-expanded="mobileSidebarOpen.toString()"
+                        aria-label="Toggle navigasi">
+                    <svg class="w-5 h-5 transition-transform duration-200" x-show="!mobileSidebarOpen" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                    </svg>
+                    <svg class="w-5 h-5 transition-transform duration-200" x-show="mobileSidebarOpen" x-cloak fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
                 </button>
 
-                <!-- Desktop sidebar toggle -->
+                <!-- Desktop sidebar toggle (Improved sizing, padding, adaptive icon & smooth transition) -->
                 <button type="button"
                         @click="toggleDesktopSidebar()"
-                        :title="desktopSidebarCollapsed ? 'Tampilkan Navigasi' : 'Perkecil / Tutup Navigasi'"
-                        aria-label="Toggle navigasi desktop"
-                        class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors"
-                        :class="desktopSidebarCollapsed ? 'bg-[#142B4A] text-white border-[#142B4A] hover:bg-[#1D3A63] shadow-xs' : 'bg-[#F5F7FA] text-[#526780] border-[#E5EAF0] hover:text-[#142B4A] hover:bg-slate-100'">
-                    <svg class="w-4 h-4 transition-transform duration-200" :class="desktopSidebarCollapsed ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"></path>
+                        :title="desktopSidebarCollapsed ? 'Buka Sidebar Navigasi' : 'Tutup Sidebar Navigasi'"
+                        :aria-expanded="(!desktopSidebarCollapsed).toString()"
+                        aria-label="Toggle sidebar desktop"
+                        class="hidden lg:inline-flex items-center justify-center gap-2 h-9 px-3 rounded-xl text-xs font-semibold border transition-all duration-200 ease-out shrink-0 whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-[#315E91]/30"
+                        :class="desktopSidebarCollapsed ? 'bg-[#142B4A] text-white border-[#142B4A] hover:bg-[#1D3A63] shadow-xs' : 'bg-[#F5F7FA] text-[#334155] border-[#E5EAF0] hover:text-[#142B4A] hover:bg-slate-200/70 hover:border-slate-300'">
+                    <svg class="w-4 h-4 shrink-0 transition-transform duration-200" x-show="!desktopSidebarCollapsed" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2" stroke-width="2"></rect>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4v16M15 9l-3 3 3 3"></path>
+                    </svg>
+                    <svg class="w-4 h-4 shrink-0 transition-transform duration-200" x-show="desktopSidebarCollapsed" x-cloak fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <rect x="3" y="4" width="18" height="16" rx="2" stroke-width="2"></rect>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4v16M13 9l3 3-3 3"></path>
                     </svg>
                     <span x-show="desktopSidebarCollapsed" x-cloak>Navigasi</span>
                 </button>
 
-                <!-- Breadcrumb / Active Workspace Indicator -->
-                <div class="flex items-center gap-2 text-xs sm:text-sm">
-                    <span class="text-[#7B8794] font-medium hidden sm:inline">Ruang Kerja:</span>
-                    @if(isset($group))
-                        <div class="flex items-center gap-2 bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] px-3 py-1 rounded-full font-bold">
-                            <span class="w-2 h-2 rounded-full bg-[#142B4A] animate-pulse"></span>
-                            <span>{{ $group->name }}</span>
+                @if(isset($group) || !empty($workspaceHeading))
+                    <!-- Active Workspace Indicator (Shown inside Analisa / Payroll workspaces) -->
+                    <div class="flex items-center gap-2 text-xs sm:text-sm min-w-0">
+                        <span class="text-[#7B8794] font-medium hidden sm:inline shrink-0">Ruang Kerja:</span>
+                        <div class="flex items-center gap-2 bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] px-3 py-1 rounded-full font-bold truncate">
+                            <span class="w-2 h-2 rounded-full bg-[#142B4A] animate-pulse shrink-0"></span>
+                            <span class="truncate">{{ isset($group) ? $group->name : $workspaceHeading }}</span>
                         </div>
-                    @elseif(!empty($workspaceHeading))
-                        <div class="flex items-center gap-2 bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] px-3 py-1 rounded-full font-bold">
-                            <span class="w-2 h-2 rounded-full bg-[#142B4A] animate-pulse"></span>
-                            <span>{{ $workspaceHeading }}</span>
-                        </div>
-                    @else
-                        <span class="font-bold text-[#263445]">Dasbor Dokumen &amp; Spreadsheet</span>
-                    @endif
-                </div>
+                    </div>
+                @endif
             </div>
 
-            <div class="flex items-center gap-3 sm:gap-4" x-data="{ notifDropdownOpen: false }">
-                <!-- Status Badge: Kolaborasi Aktif (Soft Green #DCFCE7) -->
-                <div class="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DCFCE7] border border-emerald-200 text-[#15803d] text-xs font-semibold">
-                    <span class="relative flex h-2 w-2">
-                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                        <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-600"></span>
-                    </span>
-                    Kolaborasi Aktif
-                </div>
+            <div class="flex items-center gap-3 sm:gap-4 shrink-0" x-data="{ notifDropdownOpen: false }">
 
                 <!-- Notification Dropdown -->
                 <div class="relative">

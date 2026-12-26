@@ -42,6 +42,7 @@ Route::middleware(['auth', EnsureWorkspaceAdminReauthentication::class, EnsureWo
     
     // Dashboard & Overview
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/owner-kpis', [DashboardController::class, 'ownerKpis'])->name('dashboard.owner-kpis');
     
     // Friends & Colleague Networking
     Route::get('/friends/search', [DashboardController::class, 'searchFriends'])->name('friends.search');

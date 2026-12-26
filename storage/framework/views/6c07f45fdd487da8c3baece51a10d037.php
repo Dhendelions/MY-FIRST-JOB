@@ -1,152 +1,185 @@
 <?php $__env->startSection('content'); ?>
 <div class="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full">
 
-    <!-- 1. WELCOME BANNER (Clean Light Executive Card) -->
-    <div class="relative overflow-hidden rounded-2xl bg-white p-6 sm:p-8 text-[#263445] shadow-xs border border-[#E5EAF0] reveal-on-scroll card-clean">
+    <!-- 1. WELCOME BANNER (Streamlined, Clean Executive Card) -->
+    <div class="relative overflow-hidden rounded-2xl bg-white p-6 sm:p-7 text-[#263445] shadow-xs border border-[#E5EAF0] reveal-on-scroll card-clean">
         <div class="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#142B4A] via-[#526780] to-sky-400"></div>
 
-        <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div class="space-y-2">
-                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F5F7FA] border border-[#E5EAF0] text-xs font-semibold text-[#142B4A]">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(Auth::user()->isOwner()): ?>
-                        Portal Eksekutif &bull; Owner PT Dadhen Mandiri
-                    <?php else: ?>
-                        Ruang Kerja Kolaboratif &bull; Admin
-                    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                </div>
-                <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#263445]">
-                    Halo, <?php echo e($user->name); ?>! 👋
-                </h1>
-                <p class="text-xs sm:text-sm text-[#7B8794] max-w-2xl leading-relaxed">
-                    Selamat datang di dasbor kolaborasi <span class="text-[#142B4A] font-bold">Dadhen Mandiri</span>. Kelola lembar spreadsheet dokumen, formula, anggaran, dan perencanaan proyek bersama seluruh anggota tim Anda.
-                </p>
-            </div>
-
-            <!-- TOMBOL AKSI CEPAT UTAMA -->
-            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
-                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(Auth::user()->isOwner()): ?>
-                    <a href="<?php echo e(route('company.analytics')); ?>" 
-                       class="px-3.5 py-2 rounded-xl btn-secondary-gradient text-xs font-bold flex items-center gap-1.5 shadow-xs">
-                        <svg class="w-4 h-4 text-[#315E91]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"/></svg>
-                        <span>Analitik</span>
-                    </a>
-                    <a href="<?php echo e(route('company.users.index')); ?>" 
-                       class="px-3.5 py-2 rounded-xl btn-secondary-gradient text-xs font-bold flex items-center gap-1.5 shadow-xs">
-                        <svg class="w-4 h-4 text-[#315E91]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
-                        <span>Pengguna</span>
-                    </a>
-                <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                <button @click="activeModal = 'modal-friend'" 
-                        class="px-4 py-2.5 rounded-xl btn-primary-gradient text-xs sm:text-sm font-bold flex items-center gap-2 shadow-xs">
-                    <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"></path></svg>
-                    <span>Hubungkan Rekan</span>
-                </button>
-            </div>
+        <div class="relative z-10 space-y-2">
+            <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#263445]">
+                Halo, <?php echo e($user->name); ?>! 👋
+            </h1>
+            <p class="text-xs sm:text-sm text-[#7B8794] max-w-2xl leading-relaxed">
+                Selamat datang di dasbor kolaborasi <span class="text-[#142B4A] font-bold">Dadhen Mandiri</span>. Kelola lembar spreadsheet dokumen, formula, anggaran, dan perencanaan proyek bersama seluruh anggota tim Anda.
+            </p>
         </div>
     </div>
 
-    <!-- 2. KARTU STATISTIK KPI REAL-TIME DARI DATABASE -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        
-        <!-- KPI 1: Total Workspace -->
-        <div class="dashboard-kpi-card group relative bg-white rounded-2xl p-5 border border-[#E5EAF0] shadow-xs hover:border-[#142B4A]/30 hover:shadow-card-hover transition-all duration-200 ease-out hover:-translate-y-1 reveal-on-scroll overflow-hidden">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-[#7B8794] uppercase tracking-wider">Ruang Kerja Tim</span>
-                <div class="w-9 h-9 rounded-xl bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] flex items-center justify-center font-bold group-hover:scale-105 group-hover:bg-[#142B4A] group-hover:text-white transition-all duration-200">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
-                </div>
+    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($user->isOwner() && $user->isActive() && $ownerKpis !== null): ?>
+    <!-- 2. EXECUTIVE KPI CARDS (OWNER ONLY — REAL-TIME DATABASE INTEGRATION) -->
+    <div class="space-y-3"
+         x-data="{
+            kpis: <?php echo \Illuminate\Support\Js::from($ownerKpis)->toHtml() ?>,
+            loadingKpis: false,
+            kpiError: '',
+            async refreshKpis() {
+                this.loadingKpis = true;
+                this.kpiError = '';
+                try {
+                    const res = await fetch('<?php echo e(route('dashboard.owner-kpis')); ?>', {
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+                    });
+                    if (!res.ok) {
+                        throw new Error('Gagal memuat ringkasan KPI terbaru.');
+                    }
+                    const json = await res.json();
+                    if (json && json.data) {
+                        this.kpis = json.data;
+                    }
+                } catch (e) {
+                    this.kpiError = e.message || 'Terjadi kesalahan saat memperbarui data KPI.';
+                } finally {
+                    this.loadingKpis = false;
+                }
+            }
+         }">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div class="flex items-center gap-2 text-xs text-[#7B8794]">
+                <span class="font-bold text-[#142B4A] uppercase tracking-wider">Ringkasan Eksekutif</span>
+                <span>&bull;</span>
+                <span class="font-mono font-semibold text-[#526780]" x-text="kpis.period_label"></span>
             </div>
-            <div class="mt-3 flex items-baseline gap-2">
-                <span class="text-2xl font-extrabold text-[#263445] font-mono"><?php echo e($totalWorkspaces); ?></span>
-                <span class="text-xs text-[#142B4A] font-semibold">Ruang Kerja Aktif</span>
-            </div>
-            <p class="text-[11px] text-[#7B8794] mt-1">Ruang kerja kolaboratif Anda</p>
+            <button type="button"
+                    @click="refreshKpis()"
+                    :disabled="loadingKpis"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#526780] hover:text-[#142B4A] hover:bg-slate-100 border border-transparent hover:border-[#E5EAF0] transition-colors disabled:opacity-50">
+                <svg class="w-3.5 h-3.5" :class="loadingKpis ? 'animate-spin' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+                <span x-text="loadingKpis ? 'Memuat data...' : 'Perbarui KPI'">Perbarui KPI</span>
+            </button>
         </div>
 
-        <!-- KPI 2: Lembar Spreadsheet Aktif -->
-        <div class="dashboard-kpi-card group relative bg-white rounded-2xl p-5 border border-[#E5EAF0] shadow-xs hover:border-[#142B4A]/30 hover:shadow-card-hover transition-all duration-200 ease-out hover:-translate-y-1 reveal-on-scroll overflow-hidden">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-[#7B8794] uppercase tracking-wider">Lembar Spreadsheet</span>
-                <div class="w-9 h-9 rounded-xl bg-[#DCFCE7] text-[#15803d] border border-emerald-200 flex items-center justify-center font-bold group-hover:scale-105 transition-all duration-200">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                </div>
-            </div>
-            <div class="mt-3 flex items-baseline gap-2">
-                <span class="text-2xl font-extrabold text-[#263445] font-mono"><?php echo e($totalSheetsCount); ?></span>
-                <span class="text-xs text-[#15803d] font-semibold">Lembar Terbuka</span>
-            </div>
-            <p class="text-[11px] text-[#7B8794] mt-1">Multi-sheet dokumen tim</p>
-        </div>
+        <div x-show="kpiError" x-cloak class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700" x-text="kpiError"></div>
 
-        <!-- KPI 3: Total Sel Data Tercatat -->
-        <div class="dashboard-kpi-card group relative bg-white rounded-2xl p-5 border border-[#E5EAF0] shadow-xs hover:border-[#142B4A]/30 hover:shadow-card-hover transition-all duration-200 ease-out hover:-translate-y-1 reveal-on-scroll overflow-hidden">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-[#7B8794] uppercase tracking-wider">Sel Data Tercatat</span>
-                <div class="w-9 h-9 rounded-xl bg-[#FEF3C7] text-[#b45309] border border-amber-200 flex items-center justify-center font-bold group-hover:scale-105 transition-all duration-200">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
-                </div>
-            </div>
-            <div class="mt-3 flex items-baseline gap-2">
-                <span class="text-2xl font-extrabold text-[#263445] font-mono"><?php echo e(number_format($totalRecordedCells, 0, ',', '.')); ?></span>
-                <span class="text-xs text-[#b45309] font-semibold">Sel Terisi</span>
-            </div>
-            <p class="text-[11px] text-[#7B8794] mt-1">Data tersimpan di database</p>
-        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" :class="loadingKpis ? 'opacity-70 transition-opacity' : ''">
 
-        <!-- KPI 4: Jumlah Rekan Terhubung -->
-        <div class="dashboard-kpi-card group relative bg-white rounded-2xl p-5 border border-[#E5EAF0] shadow-xs hover:border-[#142B4A]/30 hover:shadow-card-hover transition-all duration-200 ease-out hover:-translate-y-1 reveal-on-scroll overflow-hidden">
-            <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-[#7B8794] uppercase tracking-wider">Rekan Terhubung</span>
-                <div class="w-9 h-9 rounded-xl bg-[#F5F7FA] text-[#526780] border border-[#E5EAF0] flex items-center justify-center font-bold group-hover:scale-105 transition-all duration-200">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+            <!-- KPI 1: Omzet Tahun Ini (Analisa) -->
+            <div class="dashboard-kpi-card group relative bg-white rounded-2xl p-5 border border-[#E5EAF0] shadow-xs hover:border-sky-300 hover:shadow-card-hover transition-all duration-200 ease-out hover:-translate-y-0.5 reveal-on-scroll overflow-hidden">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-[#7B8794] uppercase tracking-wider">Omzet Tahun Ini</span>
+                    <div class="w-9 h-9 rounded-xl bg-sky-50 text-sky-700 border border-sky-200/80 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                    </div>
                 </div>
+                <div class="mt-3 min-w-0">
+                    <span class="block text-xl sm:text-2xl font-extrabold text-[#263445] font-mono leading-tight break-words"
+                          x-text="kpis.omzet.formatted">
+                        <?php echo e($ownerKpis['omzet']['formatted']); ?>
+
+                    </span>
+                </div>
+                <p class="text-[11px] font-medium text-[#526780] mt-2 truncate" x-text="kpis.omzet.status_text"></p>
+                <p class="text-[10px] text-[#7B8794] mt-0.5 truncate" x-text="'Sumber: ' + kpis.omzet.source"></p>
             </div>
-            <div class="mt-3 flex items-baseline gap-2">
-                <span class="text-2xl font-extrabold text-[#263445] font-mono"><?php echo e($totalFriends); ?></span>
-                <span class="text-xs text-[#526780] font-semibold">Rekan Kolaboratif</span>
+
+            <!-- KPI 2: Total Pengeluaran Tahun Ini (Analisa RM + Cost + Payroll tanpa duplikasi) -->
+            <div class="dashboard-kpi-card group relative bg-white rounded-2xl p-5 border border-[#E5EAF0] shadow-xs hover:border-amber-300 hover:shadow-card-hover transition-all duration-200 ease-out hover:-translate-y-0.5 reveal-on-scroll overflow-hidden">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-[#7B8794] uppercase tracking-wider">Total Pengeluaran Tahun Ini</span>
+                    <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/>
+                        </svg>
+                    </div>
+                </div>
+                <div class="mt-3 min-w-0">
+                    <span class="block text-xl sm:text-2xl font-extrabold text-[#263445] font-mono leading-tight break-words"
+                          x-text="kpis.pengeluaran.formatted">
+                        <?php echo e($ownerKpis['pengeluaran']['formatted']); ?>
+
+                    </span>
+                </div>
+                <p class="text-[11px] font-medium text-[#526780] mt-2 truncate" x-text="kpis.pengeluaran.status_text" :title="kpis.pengeluaran.status_text"></p>
+                <p class="text-[10px] text-[#7B8794] mt-0.5 truncate" x-text="'Sumber: ' + kpis.pengeluaran.source"></p>
             </div>
-            <p class="text-[11px] text-[#7B8794] mt-1">Jaringan rekan kerja aktif</p>
+
+            <!-- KPI 3: Laba Tahun Ini (Rumus Analisa: Gross Margin - Cost - Payroll) -->
+            <div class="dashboard-kpi-card group relative bg-white rounded-2xl p-5 border border-[#E5EAF0] shadow-xs hover:border-emerald-300 hover:shadow-card-hover transition-all duration-200 ease-out hover:-translate-y-0.5 reveal-on-scroll overflow-hidden">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-[#7B8794] uppercase tracking-wider">Laba Tahun Ini</span>
+                    <div class="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                         :class="kpis.laba.is_negative ? 'bg-rose-50 text-rose-700 border-rose-200/80' : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>
+                        </svg>
+                    </div>
+                </div>
+                <div class="mt-3 min-w-0">
+                    <span class="block text-xl sm:text-2xl font-extrabold font-mono leading-tight break-words"
+                          :class="!kpis.laba.has_data ? 'text-[#7B8794]' : (kpis.laba.is_negative ? 'text-rose-700' : 'text-emerald-700')"
+                          x-text="kpis.laba.formatted">
+                        <?php echo e($ownerKpis['laba']['formatted']); ?>
+
+                    </span>
+                </div>
+                <p class="text-[11px] font-medium text-[#526780] mt-2 truncate" x-text="kpis.laba.status_text"></p>
+                <p class="text-[10px] text-[#7B8794] mt-0.5 truncate" x-text="'Sumber: ' + kpis.laba.source"></p>
+            </div>
+
+            <!-- KPI 4: Rekan Tim Aktif (Users table: non-Owner active accounts) -->
+            <div class="dashboard-kpi-card group relative bg-white rounded-2xl p-5 border border-[#E5EAF0] shadow-xs hover:border-indigo-300 hover:shadow-card-hover transition-all duration-200 ease-out hover:-translate-y-0.5 reveal-on-scroll overflow-hidden">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-[#7B8794] uppercase tracking-wider">Rekan Tim Aktif</span>
+                    <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/80 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                    </div>
+                </div>
+                <div class="mt-3 min-w-0">
+                    <span class="block text-xl sm:text-2xl font-extrabold text-[#263445] font-mono leading-tight"
+                          x-text="kpis.rekan_tim.formatted">
+                        <?php echo e($ownerKpis['rekan_tim']['formatted']); ?>
+
+                    </span>
+                </div>
+                <p class="text-[11px] font-medium text-[#526780] mt-2 truncate" x-text="kpis.rekan_tim.status_text"></p>
+                <p class="text-[10px] text-[#7B8794] mt-0.5 truncate" x-text="'Sumber: ' + kpis.rekan_tim.source"></p>
+            </div>
+
         </div>
     </div>
+    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
-    <!-- 2.5 WORKSPACE PERUSAHAAN TERPUSAT (HIERARKI TAHUN & BULAN) -->
-    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(isset($operationalYears) && $operationalYears->isNotEmpty()): ?>
+    <!-- 3. WORKSPACE PERUSAHAAN TERPUSAT (HIERARKI TAHUN & BULAN) -->
+    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if((isset($operationalYears) && $operationalYears->isNotEmpty()) || $user->isOwner()): ?>
     <div class="workspace-overview-panel bg-white rounded-2xl border border-[#E5EAF0] shadow-xs p-6 space-y-6 reveal-on-scroll">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E5EAF0]">
-            <div>
-                <div class="flex items-center gap-2">
-                    <span class="px-2.5 py-0.5 rounded-full bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] font-bold text-[11px] flex items-center gap-1.5">
-                        <span class="w-1.5 h-1.5 rounded-full bg-[#142B4A] animate-pulse"></span>
-                        Sistem Terpusat
-                    </span>
-                    <h2 class="text-lg font-bold text-[#263445] tracking-tight">Ruang Kerja Perusahaan Dadhen Mandiri</h2>
-                </div>
-                <p class="text-xs text-[#7B8794] mt-1">
-                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(Auth::user()->isOwner()): ?>
-                        Struktur pembukuan terpusat: Tahun &rarr; Bulan &rarr; 5 Lembar Kerja (Analisa, Cost, Margin, Pendukung, Rank)
-                    <?php else: ?>
-                        Struktur pembukuan terpusat: Tahun &rarr; Bulan &rarr; Lembar Kerja Operasional (Analisa &amp; Cost)
-                    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                </p>
+            <div class="flex flex-wrap items-center gap-2.5">
+                <span class="px-2.5 py-0.5 rounded-full bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] font-bold text-[11px] inline-flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#142B4A] animate-pulse"></span>
+                    Sistem Terpusat
+                </span>
+                <h2 class="text-lg font-bold text-[#263445] tracking-tight">Ruang Kerja Perusahaan Dadhen Mandiri</h2>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(Auth::user()->isOwner()): ?>
-                    <a href="<?php echo e(route('company.analytics')); ?>" class="px-3.5 py-1.5 rounded-xl btn-secondary-gradient text-xs font-bold flex items-center gap-1.5 shadow-xs">
-                        <svg class="w-3.5 h-3.5 text-[#315E91]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"/></svg>
-                        <span>Analitik</span>
-                    </a>
-                <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
-                <span class="text-xs font-mono text-[#7B8794] mr-1">Total: <strong class="text-[#263445]"><?php echo e($operationalYears->count()); ?> Tahun</strong></span>
-                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(Auth::user()->isOwner()): ?>
-                    <button type="button" @click="$dispatch('open-initiate-workspace')" class="px-3.5 py-1.5 rounded-xl btn-primary-gradient font-bold text-xs shadow-xs flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                        <span>+ Tambah Tahun</span>
+
+            <div class="flex flex-wrap items-center gap-3 shrink-0">
+                <span class="text-xs font-mono text-[#7B8794]">Total: <strong class="text-[#263445]"><?php echo e($operationalYears->count()); ?> Tahun</strong></span>
+                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($user->isOwner()): ?>
+                    <button type="button"
+                            @click="$dispatch('open-initiate-workspace')"
+                            class="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-xl btn-primary-gradient font-bold text-xs leading-none whitespace-nowrap shrink-0 shadow-xs">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                        <span>Tambah Tahun</span>
                     </button>
                 <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
             </div>
         </div>
 
+        <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($operationalYears->isNotEmpty()): ?>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
              x-data="{
                 openUnlockModal(year) {
@@ -248,13 +281,11 @@
                                 <svg class="w-3.5 h-3.5 text-white/90 group-hover:translate-x-0.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
                             </a>
                         <?php elseif($isAdminArchived): ?>
-                            
                             <div class="w-full py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-400 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-not-allowed">
                                 <span>🔒</span>
                                 <span>Ruang Kerja Diarsipkan</span>
                             </div>
                         <?php else: ?>
-                            
                             <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($isUnlocked): ?>
                                 <a href="<?php echo e(route('company.year', $opY->year)); ?>" 
                                    class="w-full py-2.5 rounded-xl btn-primary-gradient font-bold text-xs text-center flex items-center justify-center gap-2" aria-label="Buka Workspace">
@@ -281,6 +312,11 @@
                 </div>
             <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
         </div>
+        <?php else: ?>
+        <div class="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-6 text-center text-xs text-[#7B8794]">
+            Belum ada tahun operasional tersedia. Klik <strong>Tambah Tahun</strong> untuk membuat ruang kerja tahun baru.
+        </div>
+        <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
     </div>
     <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 

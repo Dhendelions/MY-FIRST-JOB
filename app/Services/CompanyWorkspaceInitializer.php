@@ -19,7 +19,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class CompanyWorkspaceInitializer
 {
-    public const TARGET_YEARS = [2024, 2025, 2026];
+    public const TARGET_YEARS = [2026];
 
     public const STANDARD_SHEET_NAMES = [
         'Analisa' => 'Analisa',
@@ -40,9 +40,9 @@ class CompanyWorkspaceInitializer
     /**
      * Run full initialization:
      * 1. Mark legacy groups
-     * 2. Initialize 3 operational years (2024, 2025, 2026)
-     * 3. Initialize 12 monthly workspaces per year (36 total)
-     * 4. Initialize 5 canonical spreadsheets per month (180 total)
+     * 2. Initialize target operational years (2026+)
+     * 3. Initialize 12 monthly workspaces per year
+     * 4. Initialize 5 canonical spreadsheets per month (60 sheets/year)
      *
      * @return array Summary of actions performed
      */
@@ -227,7 +227,7 @@ class CompanyWorkspaceInitializer
             return $this->cachedTemplateData;
         }
 
-        $path ??= base_path('DATA & TEMPLATE EXCELL/Okt Analisa .xlsx');
+        $path ??= $this->resolveDefaultTemplatePath();
         if (!is_file($path) || !is_readable($path)) {
             throw new \RuntimeException('File template XLSX tidak ditemukan di: ' . $path);
         }
@@ -463,6 +463,22 @@ class CompanyWorkspaceInitializer
     private function formulaReferencesCell(string $formula): bool
     {
         return preg_match('/\$?[A-Z]{1,3}\$?[1-9][0-9]*/i', $formula) === 1;
+    }
+
+    private function resolveDefaultTemplatePath(): string
+    {
+        $candidates = [
+            base_path('DATA & TEMPLATE EXCELL/Analisa.xlsx'),
+            base_path('DATA & TEMPLATE EXCELL/Okt Analisa .xlsx'),
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate) && is_readable($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return $candidates[0];
     }
 }
 
