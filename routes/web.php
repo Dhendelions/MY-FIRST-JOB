@@ -20,10 +20,8 @@ use App\Http\Middleware\EnsurePayrollOwner;
 |--------------------------------------------------------------------------
 */
 
-// Root redirect
-Route::get('/', function () {
-    return auth()->check() ? redirect()->route('dashboard') : redirect()->route('login');
-});
+// Root entry (Unified sliding auth page in default Login mode for guests, Dashboard for authenticated users)
+Route::get('/', [AuthController::class, 'showRoot'])->name('home');
 
 // Authentication Routes (Guest only)
 Route::middleware('guest')->group(function () {

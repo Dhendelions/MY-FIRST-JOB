@@ -13,14 +13,29 @@ use App\Models\Notification;
 class AuthController extends Controller
 {
     /**
-     * Show modern split-screen register view.
+     * Root entry: show unified sliding auth view in Login mode (or Dashboard if authenticated).
+     */
+    public function showRoot(Request $request)
+    {
+        if (Auth::check()) {
+            return redirect()->route('dashboard');
+        }
+
+        return view('auth.auth', [
+            'initialMode' => $this->resolveInitialMode($request),
+        ]);
+    }
+
+    /**
+     * Redirect legacy separate /register route to unified sliding auth page in Register mode.
      */
     public function showRegister()
     {
         if (Auth::check()) {
             return redirect()->route('dashboard');
         }
-        return view('auth.register');
+
+        return redirect()->route('home', ['mode' => 'register']);
     }
 
     /**
@@ -79,14 +94,32 @@ class AuthController extends Controller
     }
 
     /**
-     * Show login view.
+     * Show unified login/register auth view (defaults to Login mode).
      */
-    public function showLogin()
+    public function showLogin(Request $request)
     {
         if (Auth::check()) {
             return redirect()->route('dashboard');
         }
-        return view('auth.login');
+
+        return view('auth.auth', [
+            'initialMode' => $this->resolveInitialMode($request),
+        ]);
+    }
+
+    private function resolveInitialMode(Request $request): string
+    {
+        $oldMode = $request->old('_auth_mode');
+        if (in_array($oldMode, ['login', 'register'], true)) {
+            return $oldMode;
+        }
+
+        $queryMode = $request->query('mode');
+        if ($queryMode === 'register') {
+            return 'register';
+        }
+
+        return 'login';
     }
 
     /**
