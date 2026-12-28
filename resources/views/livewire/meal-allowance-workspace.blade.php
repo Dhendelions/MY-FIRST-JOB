@@ -16,6 +16,7 @@
         saveState: 'saved',
         saveMessage: '',
         savePromise: null,
+        isRowMutation: false,
         collabChannel: null,
         collabUnsubStatus: null,
         realtimeState: 'idle',
@@ -285,21 +286,31 @@
             return this.savePromise;
         },
         async addRow(tableId) {
-            if (this.isLocked || !(await this.saveActiveCell())) return;
+            if (this.isLocked || this.isRowMutation || !(await this.saveActiveCell())) return;
             this.selectedIndex = null;
             this.selectedField = null;
             this.selectedTableId = null;
             this.canEdit = false;
-            await $wire.addRow(tableId);
+            this.isRowMutation = true;
+            try {
+                await $wire.addRow(tableId);
+            } finally {
+                this.isRowMutation = false;
+            }
         },
         async deleteRow(tableId, index) {
-            if (this.isLocked || !(await this.saveActiveCell())) return;
+            if (this.isLocked || this.isRowMutation || !(await this.saveActiveCell())) return;
             if (!window.confirm('Hapus baris ini beserta seluruh datanya secara permanen?')) return;
             this.selectedIndex = null;
             this.selectedField = null;
             this.selectedTableId = null;
             this.canEdit = false;
-            await $wire.deleteRow(index, tableId);
+            this.isRowMutation = true;
+            try {
+                await $wire.deleteRow(index, tableId);
+            } finally {
+                this.isRowMutation = false;
+            }
         },
         async navigateTo(url) {
             if (await this.saveActiveCell()) window.location.href = url;
@@ -324,6 +335,14 @@
             font-size: 12.5px;
             color: #000;
             background: #fff;
+        }
+        /* Sticky on <thead> is the reliable vertical-scroll anchor in Chromium
+           and WebKit. Individual cells keep their own offsets as a fallback,
+           while the table header stays together with # and NO. */
+        .meal-sheet-table thead {
+            position: sticky;
+            top: 0;
+            z-index: 55;
         }
         .meal-sheet-table th,
         .meal-sheet-table td {
@@ -350,6 +369,9 @@
             font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
             user-select: none;
         }
+        /* Keep the two row-label headers visible in the scroll viewport.  The
+           explicit backgrounds prevent the first data column from bleeding
+           through while the table is scrolled horizontally. */
         .meal-sheet-table .meal-corner {
             top: 0;
             z-index: 60;
@@ -637,7 +659,7 @@
                                 <col style="width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;min-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;max-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px">
                             @endforeach
                         </colgroup>
-                        <thead>
+                        <thead class="meal-sticky-header">
                             <tr>
                                 <th class="meal-corner">#</th>
                                 @foreach($letters as $letter)
@@ -668,7 +690,7 @@
                                     <th class="meal-row-number">
                                         <button type="button"
                                                 @click.stop="deleteRow({{ $table['id'] }}, {{ $index }})"
-                                                :disabled="isLocked"
+                                                :disabled="isLocked || isRowMutation"
                                                 title="Hapus baris ini"
                                                 aria-label="Hapus baris {{ $index + 1 }}"
                                                 class="w-full h-full p-0 disabled:cursor-not-allowed disabled:opacity-50">
@@ -715,7 +737,7 @@
                                     @if($letter === 'E' && $tableIndex === count($tables) - 1)
                                         <td class="meal-cell meal-total-actions"
                                             style="width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;min-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;max-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px">
-                                            <button type="button" class="meal-add-table" @click.prevent="addRow({{ $table['id'] }})" :disabled="isLocked">
+                                            <button type="button" class="meal-add-table" @click.prevent="addRow({{ $table['id'] }})" :disabled="isLocked || isRowMutation">
                                                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m-7-7h14"></path>
                                                 </svg>

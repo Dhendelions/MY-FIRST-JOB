@@ -16,6 +16,7 @@
         saveState: 'saved',
         saveMessage: '',
         savePromise: null,
+        isRowMutation: false,
         collabChannel: null,
         collabUnsubStatus: null,
         realtimeState: 'idle',
@@ -94,8 +95,9 @@
                             const editorName = payload.editor?.name || 'Rekan Tim';
                             this.remoteTypingSummary = '';
 
-                            if (payload.action === 'row_added') {
-                                window.DadhenRealtime.notify(editorName + ' menambahkan baris tabel Uang Makan', 'info', 'meal-row:' + payload.table_id, 2000);
+                            if (payload.action === 'row_added' || payload.action === 'row_deleted') {
+                                const actionText = payload.action === 'row_added' ? 'menambahkan' : 'menghapus';
+                                window.DadhenRealtime.notify(editorName + ' ' + actionText + ' baris Uang Makan', 'info', 'meal-row:' + payload.table_id + ':' + payload.action, 2000);
                                 if (!this.isFormulaFocused) {
                                     $wire.loadRows();
                                 } else {
@@ -284,12 +286,31 @@
             return this.savePromise;
         },
         async addRow(tableId) {
-            if (this.isLocked || !(await this.saveActiveCell())) return;
+            if (this.isLocked || this.isRowMutation || !(await this.saveActiveCell())) return;
             this.selectedIndex = null;
             this.selectedField = null;
             this.selectedTableId = null;
             this.canEdit = false;
-            await $wire.addRow(tableId);
+            this.isRowMutation = true;
+            try {
+                await $wire.addRow(tableId);
+            } finally {
+                this.isRowMutation = false;
+            }
+        },
+        async deleteRow(tableId, index) {
+            if (this.isLocked || this.isRowMutation || !(await this.saveActiveCell())) return;
+            if (!window.confirm('Hapus baris ini beserta seluruh datanya secara permanen?')) return;
+            this.selectedIndex = null;
+            this.selectedField = null;
+            this.selectedTableId = null;
+            this.canEdit = false;
+            this.isRowMutation = true;
+            try {
+                await $wire.deleteRow(index, tableId);
+            } finally {
+                this.isRowMutation = false;
+            }
         },
         async navigateTo(url) {
             if (await this.saveActiveCell()) window.location.href = url;
@@ -314,6 +335,14 @@
             font-size: 12.5px;
             color: #000;
             background: #fff;
+        }
+        /* Sticky on <thead> is the reliable vertical-scroll anchor in Chromium
+           and WebKit. Individual cells keep their own offsets as a fallback,
+           while the table header stays together with # and NO. */
+        .meal-sheet-table thead {
+            position: sticky;
+            top: 0;
+            z-index: 55;
         }
         .meal-sheet-table th,
         .meal-sheet-table td {
@@ -340,6 +369,9 @@
             font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
             user-select: none;
         }
+        /* Keep the two row-label headers visible in the scroll viewport.  The
+           explicit backgrounds prevent the first data column from bleeding
+           through while the table is scrolled horizontally. */
         .meal-sheet-table .meal-corner {
             top: 0;
             z-index: 60;
@@ -363,6 +395,14 @@
             font-size: 11px;
             font-weight: 600;
         }
+        .meal-sheet-table .meal-row-number button {
+            background: transparent;
+            border: 0;
+            color: inherit;
+            cursor: pointer;
+            font: inherit;
+        }
+        .meal-sheet-table .meal-row-number button:hover { color: #e11d48; }
         .meal-sheet-table .meal-column-letter {
             position: sticky;
             top: 0;
@@ -560,22 +600,6 @@
             <span class="truncate" x-text="remoteTypingSummary"></span>
         </div>
 
-        <div class="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] font-medium border shrink-0"
-             :class="{
-                'bg-sky-50 text-sky-700 border-sky-200/80': realtimeState === 'connected',
-                'bg-amber-50 text-amber-700 border-amber-200': realtimeState === 'connecting' || realtimeState === 'reconnecting',
-                'bg-slate-50 text-slate-500 border-slate-200': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
-             }"
-             :title="onlineMembers.length ? ('Online: ' + onlineMembers.map(m => m.name).join(', ')) : 'Status koneksi real-time'">
-            <span class="w-1.5 h-1.5 rounded-full shrink-0"
-                  :class="{
-                    'bg-sky-500': realtimeState === 'connected',
-                    'bg-amber-500 animate-pulse': realtimeState === 'connecting' || realtimeState === 'reconnecting',
-                    'bg-slate-400': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
-                  }"></span>
-            <span x-text="onlineMembers.length > 0 ? (onlineMembers.length + ' Online') : (realtimeState === 'connected' ? 'Live' : 'Offline')"></span>
-        </div>
-
         <a href="<?php echo e(route('company.workspace', [$workspaceYear, $workspaceMonth])); ?>"
            @click.prevent="navigateTo($el.href)"
            class="px-2.5 py-1 rounded-lg bg-[#142B4A] hover:bg-[#1D3A63] text-white text-[11px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors">
@@ -642,7 +666,7 @@ unset($__errorArgs, $__bag); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendB
                                 <col style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
                             <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                         </colgroup>
-                        <thead>
+                        <thead class="meal-sticky-header">
                             <tr>
                                 <th class="meal-corner">#</th>
                                 <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
@@ -672,7 +696,17 @@ unset($__errorArgs, $__bag); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendB
                             <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $table['rows']; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $index => $row): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
                                 <?php $sheetRow = $index + 2; ?>
                                 <tr wire:key="meal-row-<?php echo e($table['id']); ?>-<?php echo e($index); ?>" class="meal-core-row">
-                                    <th class="meal-row-number"><?php echo e($index + 1); ?></th>
+                                    <th class="meal-row-number">
+                                        <button type="button"
+                                                @click.stop="deleteRow(<?php echo e($table['id']); ?>, <?php echo e($index); ?>)"
+                                                :disabled="isLocked || isRowMutation"
+                                                title="Hapus baris ini"
+                                                aria-label="Hapus baris <?php echo e($index + 1); ?>"
+                                                class="w-full h-full p-0 disabled:cursor-not-allowed disabled:opacity-50">
+                                            <?php echo e($index + 1); ?>
+
+                                        </button>
+                                    </th>
                                     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $letters; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $letter): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
                                         <?php
                                             $fieldByLetter = ['A' => 'purchase_date', 'B' => 'item_name', 'C' => 'quantity_kg', 'D' => 'price'];
@@ -714,7 +748,7 @@ unset($__errorArgs, $__bag); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendB
                                     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($letter === 'E' && $tableIndex === count($tables) - 1): ?>
                                         <td class="meal-cell meal-total-actions"
                                             style="width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;min-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px;max-width:<?php echo e($dataColumns[$letter]['width'] ?? 120); ?>px">
-                                            <button type="button" class="meal-add-table" @click.prevent="addRow(<?php echo e($table['id']); ?>)" :disabled="isLocked">
+                                            <button type="button" class="meal-add-table" @click.prevent="addRow(<?php echo e($table['id']); ?>)" :disabled="isLocked || isRowMutation">
                                                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m-7-7h14"></path>
                                                 </svg>

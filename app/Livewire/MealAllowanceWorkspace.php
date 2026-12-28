@@ -130,18 +130,38 @@ class MealAllowanceWorkspace extends Component
             return (int) $table->row_count;
         });
 
-        $this->loadRows();
-        $newTableId = (int) ($this->tables[array_key_last($this->tables)]['id'] ?? $tableId);
-        \App\Support\RealtimeBroadcaster::toOthers(new MealAllowanceUpdated(
+        $tableIndex = collect($this->tables)->search(fn (array $item) => (int) $item['id'] === $tableId);
+        abort_if($tableIndex === false, 404);
+
+        // Do not reload every table after adding one empty row.  Apart from making
+        // the button feel slow, that used to replace a user's local spreadsheet
+        // state while they were working in another table.
+        $this->tables[$tableIndex]['row_count'] = $newRowNumber;
+        $this->tables[$tableIndex]['rows'][] = [
+            'row_number' => $newRowNumber,
+            'purchase_date' => '',
+            'item_name' => '',
+            'quantity_kg' => '',
+            'price' => '',
+        ];
+        foreach (['purchase_date', 'item_name', 'quantity_kg', 'price'] as $field) {
+            $this->cellVersions["{$tableId}:" . ($newRowNumber - 1) . ":{$field}"] = 0;
+        }
+        if ($tableIndex === 0) {
+            $this->rows = $this->tables[0]['rows'];
+            $this->total = $this->tables[0]['total'];
+        }
+
+        \App\Support\RealtimeBroadcaster::afterResponse(new MealAllowanceUpdated(
             workspaceId: $workspace->id,
-            tableId: $newTableId,
+            tableId: $tableId,
             action: 'row_added',
             index: $newRowNumber - 1,
             field: null,
             coord: null,
             value: '',
             displayValue: '',
-            tableTotal: (float) ($this->tables[array_key_last($this->tables)]['total'] ?? 0),
+            tableTotal: (float) $this->tables[$tableIndex]['total'],
             version: 1,
             editor: MealAllowanceUpdated::editorFromUser(Auth::user()),
             savedAt: now()->format('H:i:s'),
@@ -292,7 +312,7 @@ class MealAllowanceWorkspace extends Component
         $coord = ($colLetters[$field] ?? 'A') . ($index + 2);
 
         if ($result['changed']) {
-            \App\Support\RealtimeBroadcaster::toOthers(new MealAllowanceUpdated(
+            \App\Support\RealtimeBroadcaster::afterResponse(new MealAllowanceUpdated(
                 workspaceId: $workspace->id,
                 tableId: $table->id,
                 action: 'cell_saved',
@@ -390,11 +410,34 @@ class MealAllowanceWorkspace extends Component
                 ['table_id' => $table->id, 'row_number' => $rowNumber, 'shifted_rows' => $shiftedRows]
             );
 
-            return ['table_id' => $table->id, 'total' => $total, 'row_count' => (int) $table->row_count];
+            return [
+                'table_id' => $table->id,
+                'total' => $total,
+                'row_count' => (int) $table->row_count,
+                'versions' => $versionUpdates,
+            ];
         });
 
-        $this->loadRows();
-        \App\Support\RealtimeBroadcaster::toOthers(new MealAllowanceUpdated(
+        $tableIndex = collect($this->tables)->search(fn (array $item) => (int) $item['id'] === (int) $result['table_id']);
+        abort_if($tableIndex === false, 404);
+        array_splice($this->tables[$tableIndex]['rows'], $index, 1);
+        foreach ($this->tables[$tableIndex]['rows'] as $rowIndex => &$row) {
+            $row['row_number'] = $rowIndex + 1;
+        }
+        unset($row);
+        $this->tables[$tableIndex]['row_count'] = $result['row_count'];
+        $this->tables[$tableIndex]['total'] = $result['total'];
+        foreach ($result['versions'] as $cacheKey => $version) {
+            $parts = explode(':', $cacheKey);
+            $field = array_pop($parts);
+            $rowIndex = (int) array_pop($parts);
+            $this->cellVersions["{$result['table_id']}:{$rowIndex}:{$field}"] = (int) $version;
+        }
+        if ($tableIndex === 0) {
+            $this->rows = $this->tables[0]['rows'];
+            $this->total = $this->tables[0]['total'];
+        }
+        \App\Support\RealtimeBroadcaster::afterResponse(new MealAllowanceUpdated(
             workspaceId: $workspace->id,
             tableId: $result['table_id'],
             action: 'row_deleted',

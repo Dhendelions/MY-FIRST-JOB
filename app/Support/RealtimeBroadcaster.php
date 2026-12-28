@@ -8,6 +8,25 @@ use Illuminate\Support\Testing\Fakes\EventFake;
 
 class RealtimeBroadcaster
 {
+    /**
+     * Keep a user mutation independent from Reverb availability.  A broadcast
+     * is advisory to other browsers; the committed database transaction is not.
+     * In HTTP requests it is therefore sent only after the Livewire response has
+     * been returned. Event fakes stay synchronous so broadcast contracts remain
+     * directly testable.
+     */
+    public static function afterResponse(object $event): void
+    {
+        if (Event::getFacadeRoot() instanceof EventFake) {
+            self::toOthers($event);
+            return;
+        }
+
+        app()->terminating(static function () use ($event): void {
+            self::toOthers($event);
+        });
+    }
+
     public static function toOthers(object $event): void
     {
         if (Event::getFacadeRoot() instanceof EventFake) {
