@@ -9,6 +9,7 @@ use App\Models\MealAllowanceEntry;
 use App\Models\MealAllowanceTable;
 use App\Models\MonthlyWorkspace;
 use App\Models\OperationalYear;
+use App\Models\SpreadsheetActivity;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -52,20 +53,34 @@ class MealAllowanceWorkspaceTest extends TestCase
         $this->actingAs($owner);
         $component = Livewire::test(MealAllowanceWorkspace::class, ['monthlyWorkspaceId' => $workspace->id]);
         $table = MealAllowanceTable::where('monthly_workspace_id', $workspace->id)->firstOrFail();
+        $table->update(['row_count' => 120]);
+        $component->call('loadRows');
 
-        $component->call('saveCells', [
+        $changes = [
             ['index' => 0, 'field' => 'purchase_date', 'value' => '02/01/2028', 'table_id' => $table->id, 'expected_version' => 0],
             ['index' => 0, 'field' => 'item_name', 'value' => 'Beras', 'table_id' => $table->id, 'expected_version' => 0],
             ['index' => 0, 'field' => 'quantity_kg', 'value' => '10 kg', 'table_id' => $table->id, 'expected_version' => 0],
             ['index' => 0, 'field' => 'price', 'value' => 'Rp 12.500', 'table_id' => $table->id, 'expected_version' => 0],
             ['index' => 1, 'field' => 'item_name', 'value' => 'Lauk', 'table_id' => $table->id, 'expected_version' => 0],
             ['index' => 1, 'field' => 'price', 'value' => '7500', 'table_id' => $table->id, 'expected_version' => 0],
-        ])->assertReturned(fn (array $result): bool => $result['status'] === 'success' && count($result['saved']) === 6)
+        ];
+        for ($index = 2; $index < 116; $index++) {
+            $changes[] = [
+                'index' => $index,
+                'field' => 'item_name',
+                'value' => "Item {$index}",
+                'table_id' => $table->id,
+                'expected_version' => 0,
+            ];
+        }
+
+        $component->call('saveCells', $changes)
+            ->assertReturned(fn (array $result): bool => $result['status'] === 'success' && count($result['saved']) === 120)
             ->assertSet('tables.0.total', 20000.0)
             ->assertSet('tables.0.rows.0.item_name', 'Beras')
             ->assertSet('tables.0.rows.1.price', '7500.00');
 
-        $this->assertDatabaseCount('meal_allowance_entries', 2);
+        $this->assertDatabaseCount('meal_allowance_entries', 116);
         $this->assertDatabaseHas('meal_allowance_entries', [
             'meal_allowance_table_id' => $table->id,
             'row_number' => 1,
@@ -80,7 +95,15 @@ class MealAllowanceWorkspaceTest extends TestCase
             'item_name' => 'Lauk',
             'price' => '7500.00',
         ]);
-        $this->assertSame(6, CompanyActivityLog::where('action', 'meal_allowance_cell_changed')->count());
+        $this->assertSame(120, CompanyActivityLog::where('action', 'meal_allowance_cell_changed')->count());
+        $this->assertSame(120, SpreadsheetActivity::where('group_id', $group->id)
+            ->where('action', 'meal_allowance_cell_changed')->count());
+        $itemActivity = SpreadsheetActivity::where('group_id', $group->id)
+            ->where('new_value', 'Beras')
+            ->firstOrFail();
+        $this->assertSame($owner->id, $itemActivity->user_id);
+        $this->assertSame('item_name', $itemActivity->details['field']);
+        $this->assertSame('uang_makan', $itemActivity->details['module']);
 
         // A stale client cannot overwrite the committed value, even in a batch.
         $component->call('saveCells', [
@@ -91,6 +114,7 @@ class MealAllowanceWorkspaceTest extends TestCase
             'row_number' => 1,
             'price' => '12500.00',
         ]);
+        $this->assertSame(120, CompanyActivityLog::where('action', 'meal_allowance_cell_changed')->count());
 
         // Editing multiple existing cells remains a single consistent commit.
         $component->call('saveCells', [
@@ -103,7 +127,7 @@ class MealAllowanceWorkspaceTest extends TestCase
             ->assertSet('tables.0.total', 20500.0)
             ->assertSet('tables.0.rows.0.price', '13000.00')
             ->assertSet('tables.0.rows.1.item_name', 'Lauk dan Sayur');
-        $this->assertDatabaseCount('meal_allowance_entries', 2);
+        $this->assertDatabaseCount('meal_allowance_entries', 116);
     }
 
     public function test_formula_bar_saves_cells_and_recalculates_total(): void

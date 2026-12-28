@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -87,7 +88,10 @@ class MealAllowanceWorkspace extends Component
 
         $versions = Cache::many(array_values($versionKeys));
         foreach ($versionKeys as $versionKey => $cacheKey) {
-            $this->cellVersions[$versionKey] = (int) ($versions[$cacheKey] ?? 0);
+            $version = (int) ($versions[$cacheKey] ?? 0);
+            if ($version > 0) {
+                $this->cellVersions[$versionKey] = $version;
+            }
         }
 
         $this->rows = $this->tables[0]['rows'];
@@ -543,9 +547,9 @@ class MealAllowanceWorkspace extends Component
             if ($deleteIds !== []) {
                 DB::table('meal_allowance_entries')->whereIn('id', $deleteIds)->delete();
             }
-            if ($upserts !== []) {
+            foreach (array_chunk($upserts, 100) as $upsertChunk) {
                 DB::table('meal_allowance_entries')->upsert(
-                    $upserts,
+                    $upsertChunk,
                     ['meal_allowance_table_id', 'row_number'],
                     ['monthly_workspace_id', 'purchase_date', 'item_name', 'quantity_kg', 'price', 'updated_at']
                 );
@@ -554,20 +558,9 @@ class MealAllowanceWorkspace extends Component
             $versionUpdates = [];
             foreach ($changed as $change) {
                 $versionUpdates[$versionKeys[$change['key']]] = $change['version'];
-                $this->recordActivity(
-                    $workspace,
-                    $actor,
-                    'meal_allowance_cell_changed',
-                    'Data Uang Makan baris ' . ($change['index'] + 1) . " ({$change['field']}) diperbarui.",
-                    $change['old_value'],
-                    $change['saved_value'],
-                    [
-                        'table_id' => $change['table_id'],
-                        'row_number' => $change['index'] + 1,
-                        'field' => $change['field'],
-                        'user_role' => $actorRole,
-                    ]
-                );
+            }
+            if ($changed !== []) {
+                $this->recordCellActivities($workspace, $actor, $actorRole, $changed);
             }
             if ($versionUpdates !== []) {
                 Cache::putMany($versionUpdates, now()->addDays(7));
@@ -784,6 +777,78 @@ class MealAllowanceWorkspace extends Component
         ));
         $this->dispatch('refreshActivityHistory');
         $this->dispatch('toast', message: 'Baris Uang Makan berhasil dihapus.', type: 'success');
+    }
+
+    /**
+     * Persist per-cell audit details with two bulk inserts instead of issuing
+     * two database requests for every changed cell.
+     *
+     * @param array<int, array<string, mixed>> $changes
+     */
+    private function recordCellActivities(
+        MonthlyWorkspace $workspace,
+        \App\Models\User $actor,
+        string $actorRole,
+        array $changes
+    ): void {
+        $now = now();
+        $companyLogTime = now('Asia/Jakarta');
+        $spreadsheetActivities = [];
+        $companyActivities = [];
+
+        foreach ($changes as $change) {
+            $action = 'meal_allowance_cell_changed';
+            $description = 'Data Uang Makan baris ' . ($change['index'] + 1) . " ({$change['field']}) diperbarui.";
+            $details = [
+                'table_id' => $change['table_id'],
+                'row_number' => $change['index'] + 1,
+                'field' => $change['field'],
+                'user_role' => $actorRole,
+                'module' => 'uang_makan',
+                'workspace' => 'Uang Makan',
+                'year' => $this->workspaceYear,
+                'month' => $this->workspaceMonth,
+            ];
+
+            $spreadsheetActivities[] = [
+                'event_uuid' => (string) Str::uuid(),
+                'group_id' => $workspace->group_id,
+                'sheet_id' => null,
+                'user_id' => $actor->id,
+                'action' => $action,
+                'cell_range' => null,
+                'old_value' => $change['old_value'],
+                'new_value' => $change['saved_value'],
+                'details' => json_encode($details, JSON_THROW_ON_ERROR),
+                'committed_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+
+            $companyActivities[] = [
+                'user_id' => $actor->id,
+                'user_name' => $actor->name,
+                'action' => $action,
+                'resource_type' => class_basename($workspace),
+                'resource_id' => (string) $workspace->getKey(),
+                'description' => $description,
+                'properties' => json_encode(
+                    \App\Services\ActivityLogger::sanitize($details + [
+                        'old_value' => $change['old_value'],
+                        'new_value' => $change['saved_value'],
+                    ]),
+                    JSON_THROW_ON_ERROR
+                ),
+                'created_at' => $companyLogTime,
+            ];
+        }
+
+        foreach (array_chunk($spreadsheetActivities, 50) as $activityChunk) {
+            DB::table('spreadsheet_activities')->insert($activityChunk);
+        }
+        foreach (array_chunk($companyActivities, 50) as $activityChunk) {
+            DB::table('company_activity_logs')->insert($activityChunk);
+        }
     }
 
     private function recordActivity(
