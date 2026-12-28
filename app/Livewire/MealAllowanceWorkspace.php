@@ -53,6 +53,8 @@ class MealAllowanceWorkspace extends Component
 
         $this->ensureInitialTable($workspace);
         $this->tables = [];
+        $this->cellVersions = [];
+        $versionKeys = [];
         foreach ($workspace->mealAllowanceTables()->with('entries')->get() as $table) {
             $entries = $table->entries->keyBy('row_number');
             $rows = [];
@@ -78,9 +80,14 @@ class MealAllowanceWorkspace extends Component
             foreach ($rows as $idx => $r) {
                 foreach (['purchase_date', 'item_name', 'quantity_kg', 'price'] as $f) {
                     $verKey = "{$table->id}:{$idx}:{$f}";
-                    $this->cellVersions[$verKey] = (int) Cache::get($this->versionCacheKey($workspace->id, $table->id, $idx, $f), 0);
+                    $versionKeys[$verKey] = $this->versionCacheKey($workspace->id, $table->id, $idx, $f);
                 }
             }
+        }
+
+        $versions = Cache::many(array_values($versionKeys));
+        foreach ($versionKeys as $versionKey => $cacheKey) {
+            $this->cellVersions[$versionKey] = (int) ($versions[$cacheKey] ?? 0);
         }
 
         $this->rows = $this->tables[0]['rows'];
@@ -99,12 +106,28 @@ class MealAllowanceWorkspace extends Component
         $lastTableIndex = array_key_last($this->tables);
         abort_if($lastTableIndex === null, 404);
         $tableId ??= (int) $this->tables[$lastTableIndex]['id'];
-        DB::transaction(function () use ($workspace, $tableId): void {
+        $actor = Auth::user();
+        abort_unless($actor, 403);
+        $newRowNumber = DB::transaction(function () use ($workspace, $tableId, $actor): int {
             $table = MealAllowanceTable::where('monthly_workspace_id', $workspace->id)
                 ->whereKey($tableId)
                 ->lockForUpdate()
                 ->firstOrFail();
-            $table->increment('row_count');
+            $oldRowCount = (int) $table->row_count;
+            $table->row_count = $oldRowCount + 1;
+            $table->save();
+
+            $this->recordActivity(
+                $workspace,
+                $actor,
+                'meal_allowance_row_added',
+                "Baris {$table->row_count} ditambahkan pada workspace Uang Makan.",
+                ['row_count' => $oldRowCount],
+                ['row_count' => (int) $table->row_count],
+                ['table_id' => $table->id, 'row_number' => (int) $table->row_count]
+            );
+
+            return (int) $table->row_count;
         });
 
         $this->loadRows();
@@ -113,7 +136,7 @@ class MealAllowanceWorkspace extends Component
             workspaceId: $workspace->id,
             tableId: $newTableId,
             action: 'row_added',
-            index: null,
+            index: $newRowNumber - 1,
             field: null,
             coord: null,
             value: '',
@@ -123,7 +146,8 @@ class MealAllowanceWorkspace extends Component
             editor: MealAllowanceUpdated::editorFromUser(Auth::user()),
             savedAt: now()->format('H:i:s'),
         ));
-        $this->dispatch('toast', message: 'Tabel Uang Makan baru ditambahkan.', type: 'success');
+        $this->dispatch('refreshActivityHistory');
+        $this->dispatch('toast', message: 'Baris Uang Makan baru ditambahkan.', type: 'success');
     }
 
     public function saveCell(int $index, string $field, string $value, ?int $tableId = null, ?int $expectedVersion = null): bool
@@ -145,28 +169,8 @@ class MealAllowanceWorkspace extends Component
         $tableIndex = collect($this->tables)->search(fn (array $item) => (int) $item['id'] === $table->id);
         abort_if($tableIndex === false, 404);
 
-        $cacheKey = $this->versionCacheKey($workspace->id, $table->id, $index, $field);
-        $verKey = "{$table->id}:{$index}:{$field}";
-        $currentVersion = (int) Cache::get($cacheKey, 0);
-        if ($expectedVersion !== null && $expectedVersion !== $currentVersion) {
-            $this->loadRows();
-            $this->dispatch('meal-allowance-conflict', tableId: $table->id, index: $index, field: $field, currentVersion: $currentVersion);
-            $this->dispatch('toast', message: 'Konflik edit: sel ini baru saja diperbarui pengguna lain. Data terbaru telah dimuat.', type: 'warning');
-            return false;
-        }
-
         $value = trim($value);
-        $entry = MealAllowanceEntry::firstOrNew([
-            'monthly_workspace_id' => $workspace->id,
-            'meal_allowance_table_id' => $table->id,
-            'row_number' => $index + 1,
-        ]);
-        if ($value === '' && (!$entry->exists || $entry->{$field} === null)) {
-            return true;
-        }
-
         $validationValue = $value === '' ? null : $value;
-
         if ($field === 'price' && $value !== '') {
             $validationValue = $this->normalizePrice($value);
         }
@@ -188,40 +192,97 @@ class MealAllowanceWorkspace extends Component
             return false;
         }
 
-        if ($field === 'price') {
-            $entry->{$field} = $validationValue === '' || $validationValue === null
-                ? null
-                : number_format((float) $validationValue, 2, '.', '');
-        } else {
-            $entry->{$field} = $value === '' ? null : $value;
-        }
-        $isEmpty = $entry->purchase_date === null
-            && trim((string) $entry->item_name) === ''
-            && $entry->quantity_kg === null
-            && $entry->price === null;
-        if ($isEmpty) {
-            if ($entry->exists) {
-                $entry->delete();
+        $actor = Auth::user();
+        abort_unless($actor, 403);
+        $newValue = $field === 'price'
+            ? ($validationValue === null ? null : number_format((float) $validationValue, 2, '.', ''))
+            : ($value === '' ? null : $value);
+        $result = DB::transaction(function () use ($workspace, $table, $index, $field, $expectedVersion, $newValue, $actor): array {
+            $lockedTable = MealAllowanceTable::where('monthly_workspace_id', $workspace->id)
+                ->whereKey($table->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            abort_unless($index < $lockedTable->row_count, 404);
+
+            $entry = MealAllowanceEntry::where('monthly_workspace_id', $workspace->id)
+                ->where('meal_allowance_table_id', $lockedTable->id)
+                ->where('row_number', $index + 1)
+                ->lockForUpdate()
+                ->first();
+            $cacheKey = $this->versionCacheKey($workspace->id, $lockedTable->id, $index, $field);
+            $currentVersion = (int) Cache::get($cacheKey, 0);
+            if ($expectedVersion !== null && $expectedVersion !== $currentVersion) {
+                return ['conflict' => true, 'current_version' => $currentVersion];
             }
-        } else {
-            $entry->save();
+
+            $oldValue = $entry?->{$field};
+            $oldValue = $oldValue === null ? null : (string) $oldValue;
+            $normalizedNewValue = $newValue === null ? null : (string) $newValue;
+            $changed = $oldValue !== $normalizedNewValue;
+
+            if ($changed) {
+                $entry ??= new MealAllowanceEntry([
+                    'monthly_workspace_id' => $workspace->id,
+                    'meal_allowance_table_id' => $lockedTable->id,
+                    'row_number' => $index + 1,
+                ]);
+                $entry->{$field} = $newValue;
+                $isEmpty = $entry->purchase_date === null
+                    && trim((string) $entry->item_name) === ''
+                    && $entry->quantity_kg === null
+                    && $entry->price === null;
+
+                if ($isEmpty) {
+                    if ($entry->exists) {
+                        $entry->delete();
+                    }
+                } else {
+                    $entry->save();
+                }
+
+                $this->recordActivity(
+                    $workspace,
+                    $actor,
+                    'meal_allowance_cell_changed',
+                    "Data Uang Makan baris " . ($index + 1) . " ({$field}) diperbarui.",
+                    $oldValue,
+                    $normalizedNewValue,
+                    ['table_id' => $lockedTable->id, 'row_number' => $index + 1, 'field' => $field]
+                );
+            }
+
+            $savedValue = $changed ? $normalizedNewValue : $oldValue;
+            $nextVersion = $changed ? $currentVersion + 1 : $currentVersion;
+            if ($changed) {
+                Cache::put($cacheKey, $nextVersion, now()->addDays(7));
+            }
+
+            return [
+                'conflict' => false,
+                'changed' => $changed,
+                'saved_value' => $savedValue ?? '',
+                'total' => (float) MealAllowanceEntry::where('meal_allowance_table_id', $lockedTable->id)->sum('price'),
+                'version' => $nextVersion,
+            ];
+        });
+
+        if ($result['conflict']) {
+            $this->loadRows();
+            $this->dispatch('meal-allowance-conflict', tableId: $table->id, index: $index, field: $field, currentVersion: $result['current_version']);
+            $this->dispatch('toast', message: 'Konflik edit: sel ini baru saja diperbarui pengguna lain. Data terbaru telah dimuat.', type: 'warning');
+            return false;
         }
 
-        $savedVal = match ($field) {
-            'purchase_date' => (string) ($entry->purchase_date ?? ''),
-            'item_name' => (string) ($entry->item_name ?? ''),
-            'quantity_kg' => (string) ($entry->quantity_kg ?? ''),
-            'price' => (string) ($entry->price ?? ''),
-        };
+        $savedVal = (string) $result['saved_value'];
         $this->tables[$tableIndex]['rows'][$index][$field] = $savedVal;
-        $this->tables[$tableIndex]['total'] = (float) MealAllowanceEntry::where('meal_allowance_table_id', $table->id)->sum('price');
+        $this->tables[$tableIndex]['total'] = $result['total'];
         if ($tableIndex === 0) {
             $this->rows = $this->tables[$tableIndex]['rows'];
             $this->total = $this->tables[$tableIndex]['total'];
         }
 
-        $nextVersion = $currentVersion + 1;
-        Cache::put($cacheKey, $nextVersion, now()->addDays(7));
+        $nextVersion = (int) $result['version'];
+        $verKey = "{$table->id}:{$index}:{$field}";
         $this->cellVersions[$verKey] = $nextVersion;
 
         $displayVal = $field === 'price' && $savedVal !== ''
@@ -230,24 +291,158 @@ class MealAllowanceWorkspace extends Component
         $colLetters = ['purchase_date' => 'A', 'item_name' => 'B', 'quantity_kg' => 'C', 'price' => 'D'];
         $coord = ($colLetters[$field] ?? 'A') . ($index + 2);
 
-        \App\Support\RealtimeBroadcaster::toOthers(new MealAllowanceUpdated(
-            workspaceId: $workspace->id,
-            tableId: $table->id,
-            action: 'cell_saved',
-            index: $index,
-            field: $field,
-            coord: $coord,
-            value: $savedVal,
-            displayValue: $displayVal,
-            tableTotal: (float) $this->tables[$tableIndex]['total'],
-            version: $nextVersion,
-            editor: MealAllowanceUpdated::editorFromUser(Auth::user()),
-            savedAt: now()->format('H:i:s'),
-        ));
+        if ($result['changed']) {
+            \App\Support\RealtimeBroadcaster::toOthers(new MealAllowanceUpdated(
+                workspaceId: $workspace->id,
+                tableId: $table->id,
+                action: 'cell_saved',
+                index: $index,
+                field: $field,
+                coord: $coord,
+                value: $savedVal,
+                displayValue: $displayVal,
+                tableTotal: (float) $this->tables[$tableIndex]['total'],
+                version: $nextVersion,
+                editor: MealAllowanceUpdated::editorFromUser($actor),
+                savedAt: now()->format('H:i:s'),
+            ));
+            $this->dispatch('refreshActivityHistory');
+        }
 
         $this->resetValidation();
         $this->dispatch('toast', message: 'Data Uang Makan tersimpan.', type: 'success');
         return true;
+    }
+
+    public function deleteRow(int $index, int $tableId): void
+    {
+        abort_unless($index >= 0, 404);
+
+        $workspace = $this->workspaceRecord ?? $this->authorizeWorkspace();
+        if ($workspace->year?->isArchived()) {
+            $this->isLocked = true;
+            $this->dispatch('toast', message: 'Periode telah diarsipkan dan bersifat hanya baca.', type: 'error');
+            return;
+        }
+
+        $actor = Auth::user();
+        abort_unless($actor, 403);
+        $result = DB::transaction(function () use ($workspace, $actor, $index, $tableId): array {
+            $table = MealAllowanceTable::where('monthly_workspace_id', $workspace->id)
+                ->whereKey($tableId)
+                ->lockForUpdate()
+                ->firstOrFail();
+            abort_unless($index < $table->row_count, 404);
+
+            $rowNumber = $index + 1;
+            $deletedEntry = MealAllowanceEntry::where('monthly_workspace_id', $workspace->id)
+                ->where('meal_allowance_table_id', $table->id)
+                ->where('row_number', $rowNumber)
+                ->lockForUpdate()
+                ->first();
+            $deletedValues = $deletedEntry?->only(['purchase_date', 'item_name', 'quantity_kg', 'price']) ?? [];
+            $deletedEntry?->delete();
+
+            $oldRowCount = (int) $table->row_count;
+            $followingQuery = MealAllowanceEntry::where('monthly_workspace_id', $workspace->id)
+                ->where('meal_allowance_table_id', $table->id)
+                ->where('row_number', '>', $rowNumber)
+                ->where('row_number', '<=', $oldRowCount);
+            $shiftedRows = (clone $followingQuery)->count();
+            $offset = $oldRowCount + 1;
+            $followingQuery->update([
+                'row_number' => DB::raw('row_number + ' . $offset),
+                'updated_at' => now(),
+            ]);
+            MealAllowanceEntry::where('monthly_workspace_id', $workspace->id)
+                ->where('meal_allowance_table_id', $table->id)
+                ->where('row_number', '>', $rowNumber + $offset)
+                ->where('row_number', '<=', $oldRowCount + $offset)
+                ->update([
+                    'row_number' => DB::raw('row_number - ' . ($offset + 1)),
+                    'updated_at' => now(),
+                ]);
+
+            $table->row_count = $oldRowCount - 1;
+            $table->save();
+
+            $versionCacheKeys = [];
+            for ($rowIndex = $index; $rowIndex < $oldRowCount; $rowIndex++) {
+                foreach (['purchase_date', 'item_name', 'quantity_kg', 'price'] as $field) {
+                    $versionCacheKeys["{$rowIndex}:{$field}"] = $this->versionCacheKey($workspace->id, $table->id, $rowIndex, $field);
+                }
+            }
+            $currentVersions = Cache::many(array_values($versionCacheKeys));
+            $versionUpdates = [];
+            foreach ($versionCacheKeys as $versionKey => $cacheKey) {
+                $versionUpdates[$cacheKey] = (int) ($currentVersions[$cacheKey] ?? 0) + 1;
+            }
+            Cache::putMany($versionUpdates, now()->addDays(7));
+
+            $total = (float) MealAllowanceEntry::where('meal_allowance_table_id', $table->id)->sum('price');
+            $this->recordActivity(
+                $workspace,
+                $actor,
+                'meal_allowance_row_deleted',
+                "Baris {$rowNumber} dihapus dari workspace Uang Makan.",
+                $deletedValues,
+                ['row_count' => (int) $table->row_count],
+                ['table_id' => $table->id, 'row_number' => $rowNumber, 'shifted_rows' => $shiftedRows]
+            );
+
+            return ['table_id' => $table->id, 'total' => $total, 'row_count' => (int) $table->row_count];
+        });
+
+        $this->loadRows();
+        \App\Support\RealtimeBroadcaster::toOthers(new MealAllowanceUpdated(
+            workspaceId: $workspace->id,
+            tableId: $result['table_id'],
+            action: 'row_deleted',
+            index: $index,
+            field: null,
+            coord: null,
+            value: '',
+            displayValue: '',
+            tableTotal: $result['total'],
+            version: 0,
+            editor: MealAllowanceUpdated::editorFromUser($actor),
+            savedAt: now()->format('H:i:s'),
+        ));
+        $this->dispatch('refreshActivityHistory');
+        $this->dispatch('toast', message: 'Baris Uang Makan berhasil dihapus.', type: 'success');
+    }
+
+    private function recordActivity(
+        MonthlyWorkspace $workspace,
+        \App\Models\User $actor,
+        string $action,
+        string $description,
+        mixed $oldValue,
+        mixed $newValue,
+        array $details
+    ): void {
+        $details += [
+            'module' => 'uang_makan',
+            'workspace' => 'Uang Makan',
+            'year' => $this->workspaceYear,
+            'month' => $this->workspaceMonth,
+        ];
+
+        app(\App\Services\SpreadsheetActivityRecorder::class)->recordWorkspace(
+            $actor,
+            $workspace->group,
+            $action,
+            $oldValue,
+            $newValue,
+            $details
+        );
+        \App\Services\ActivityLogger::log(
+            $action,
+            $description,
+            $workspace,
+            $details + ['old_value' => $oldValue, 'new_value' => $newValue],
+            $actor
+        );
     }
 
     private function versionCacheKey(int $workspaceId, int $tableId, int $index, string $field): string

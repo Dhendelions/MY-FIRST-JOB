@@ -5,7 +5,7 @@
      x-data="{
         filters: {
             search: @js((string) request('search', '')),
-            action: @js((string) request('action', '')),
+            module: @js($selectedModule),
             user_id: @js((string) request('user_id', '')),
             date: @js((string) request('date', ''))
         },
@@ -23,8 +23,8 @@
                 if (this.filters.search.trim() !== '') {
                     url.searchParams.set('search', this.filters.search.trim());
                 }
-                if (this.filters.action !== '') {
-                    url.searchParams.set('action', this.filters.action);
+                if (this.filters.module !== 'all') {
+                    url.searchParams.set('module', this.filters.module);
                 }
                 if (this.filters.user_id !== '') {
                     url.searchParams.set('user_id', this.filters.user_id);
@@ -34,7 +34,7 @@
                 }
             } else {
                 this.filters.search = url.searchParams.get('search') || '';
-                this.filters.action = url.searchParams.get('action') || '';
+                this.filters.module = url.searchParams.get('module') || 'all';
                 this.filters.user_id = url.searchParams.get('user_id') || '';
                 this.filters.date = url.searchParams.get('date') || '';
             }
@@ -134,12 +134,12 @@
             </div>
 
             <div class="w-full sm:w-44">
-                <select name="action" x-model="filters.action" @change="fetchLogs()"
+                <select name="module" x-model="filters.module" @change="fetchLogs()"
                         class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-sky-500 focus:outline-none">
-                    <option value="">Semua Tindakan</option>
-                    @foreach($actions as $act)
-                        <option value="{{ $act }}">{{ $act }}</option>
-                    @endforeach
+                    <option value="all">Semua Tindakan</option>
+                    <option value="analisa">Analisa</option>
+                    <option value="payroll">Payroll</option>
+                    <option value="uang_makan">Uang Makan</option>
                 </select>
             </div>
 

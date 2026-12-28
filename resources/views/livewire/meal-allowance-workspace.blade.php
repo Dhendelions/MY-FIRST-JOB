@@ -94,8 +94,9 @@
                             const editorName = payload.editor?.name || 'Rekan Tim';
                             this.remoteTypingSummary = '';
 
-                            if (payload.action === 'row_added') {
-                                window.DadhenRealtime.notify(editorName + ' menambahkan baris tabel Uang Makan', 'info', 'meal-row:' + payload.table_id, 2000);
+                            if (payload.action === 'row_added' || payload.action === 'row_deleted') {
+                                const actionText = payload.action === 'row_added' ? 'menambahkan' : 'menghapus';
+                                window.DadhenRealtime.notify(editorName + ' ' + actionText + ' baris Uang Makan', 'info', 'meal-row:' + payload.table_id + ':' + payload.action, 2000);
                                 if (!this.isFormulaFocused) {
                                     $wire.loadRows();
                                 } else {
@@ -291,6 +292,15 @@
             this.canEdit = false;
             await $wire.addRow(tableId);
         },
+        async deleteRow(tableId, index) {
+            if (this.isLocked || !(await this.saveActiveCell())) return;
+            if (!window.confirm('Hapus baris ini beserta seluruh datanya secara permanen?')) return;
+            this.selectedIndex = null;
+            this.selectedField = null;
+            this.selectedTableId = null;
+            this.canEdit = false;
+            await $wire.deleteRow(index, tableId);
+        },
         async navigateTo(url) {
             if (await this.saveActiveCell()) window.location.href = url;
         }
@@ -363,6 +373,14 @@
             font-size: 11px;
             font-weight: 600;
         }
+        .meal-sheet-table .meal-row-number button {
+            background: transparent;
+            border: 0;
+            color: inherit;
+            cursor: pointer;
+            font: inherit;
+        }
+        .meal-sheet-table .meal-row-number button:hover { color: #e11d48; }
         .meal-sheet-table .meal-column-letter {
             position: sticky;
             top: 0;
@@ -560,22 +578,6 @@
             <span class="truncate" x-text="remoteTypingSummary"></span>
         </div>
 
-        <div class="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] font-medium border shrink-0"
-             :class="{
-                'bg-sky-50 text-sky-700 border-sky-200/80': realtimeState === 'connected',
-                'bg-amber-50 text-amber-700 border-amber-200': realtimeState === 'connecting' || realtimeState === 'reconnecting',
-                'bg-slate-50 text-slate-500 border-slate-200': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
-             }"
-             :title="onlineMembers.length ? ('Online: ' + onlineMembers.map(m => m.name).join(', ')) : 'Status koneksi real-time'">
-            <span class="w-1.5 h-1.5 rounded-full shrink-0"
-                  :class="{
-                    'bg-sky-500': realtimeState === 'connected',
-                    'bg-amber-500 animate-pulse': realtimeState === 'connecting' || realtimeState === 'reconnecting',
-                    'bg-slate-400': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
-                  }"></span>
-            <span x-text="onlineMembers.length > 0 ? (onlineMembers.length + ' Online') : (realtimeState === 'connected' ? 'Live' : 'Offline')"></span>
-        </div>
-
         <a href="{{ route('company.workspace', [$workspaceYear, $workspaceMonth]) }}"
            @click.prevent="navigateTo($el.href)"
            class="px-2.5 py-1 rounded-lg bg-[#142B4A] hover:bg-[#1D3A63] text-white text-[11px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors">
@@ -663,7 +665,16 @@
                             @foreach($table['rows'] as $index => $row)
                                 @php $sheetRow = $index + 2; @endphp
                                 <tr wire:key="meal-row-{{ $table['id'] }}-{{ $index }}" class="meal-core-row">
-                                    <th class="meal-row-number">{{ $index + 1 }}</th>
+                                    <th class="meal-row-number">
+                                        <button type="button"
+                                                @click.stop="deleteRow({{ $table['id'] }}, {{ $index }})"
+                                                :disabled="isLocked"
+                                                title="Hapus baris ini"
+                                                aria-label="Hapus baris {{ $index + 1 }}"
+                                                class="w-full h-full p-0 disabled:cursor-not-allowed disabled:opacity-50">
+                                            {{ $index + 1 }}
+                                        </button>
+                                    </th>
                                     @foreach($letters as $letter)
                                         @php
                                             $fieldByLetter = ['A' => 'purchase_date', 'B' => 'item_name', 'C' => 'quantity_kg', 'D' => 'price'];

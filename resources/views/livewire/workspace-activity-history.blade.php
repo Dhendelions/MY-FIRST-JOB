@@ -34,6 +34,10 @@
                 $userName = $act->user?->name ?? ($act->details['user_name'] ?? 'Pengguna');
                 $userAvatar = $act->user?->avatar_url ?? null;
                 $sheetName = $act->sheet?->name ?? ($act->details['sheet_name'] ?? null);
+                $moduleLabel = match($act->details['module'] ?? null) {
+                    'uang_makan' => 'Uang Makan',
+                    default => null,
+                };
                 $jakartaTime = $act->committed_at->timezone('Asia/Jakarta');
 
                 $actionBadge = match($act->action) {
@@ -44,6 +48,9 @@
                     'column_deleted' => ['label' => 'Hapus Kolom', 'class' => 'bg-rose-50 text-rose-700 border-rose-200', 'icon' => 'M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16'],
                     'row_added' => ['label' => 'Tambah Baris', 'class' => 'bg-emerald-50 text-emerald-700 border-emerald-200', 'icon' => 'M12 4v16m8-8H4'],
                     'row_deleted' => ['label' => 'Hapus Baris', 'class' => 'bg-rose-50 text-rose-700 border-rose-200', 'icon' => 'M20 12H4'],
+                    'meal_allowance_cell_changed' => ['label' => 'Edit Uang Makan', 'class' => 'bg-sky-50 text-sky-700 border-sky-200', 'icon' => 'M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z'],
+                    'meal_allowance_row_added' => ['label' => 'Tambah Baris Uang Makan', 'class' => 'bg-emerald-50 text-emerald-700 border-emerald-200', 'icon' => 'M12 4v16m8-8H4'],
+                    'meal_allowance_row_deleted' => ['label' => 'Hapus Baris Uang Makan', 'class' => 'bg-rose-50 text-rose-700 border-rose-200', 'icon' => 'M20 12H4'],
                     'cells_pasted' => ['label' => 'Tempel Data', 'class' => 'bg-indigo-50 text-indigo-700 border-indigo-200', 'icon' => 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2'],
                     'member_added' => ['label' => 'Tambah Anggota', 'class' => 'bg-emerald-50 text-emerald-700 border-emerald-200', 'icon' => 'M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z'],
                     'member_removed' => ['label' => 'Keluarkan Anggota', 'class' => 'bg-rose-50 text-rose-700 border-rose-200', 'icon' => 'M13 7a4 4 0 11-8 0 4 4 0 018 0zM9 14a6 6 0 00-6 6v1h12v-1a6 6 0 00-6-6zM21 12h-6'],
@@ -81,9 +88,9 @@
 
                         <!-- Location & Values -->
                         <div class="text-xs text-slate-600 flex flex-wrap items-center gap-2">
-                            @if($sheetName || $act->cell_range)
+                            @if($moduleLabel || $sheetName || $act->cell_range)
                                 <span class="font-mono bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded text-[11px]">
-                                    {{ $sheetName ?? 'Ruang Kerja' }}@if($act->cell_range) • <strong class="text-sky-700 font-bold">{{ $act->cell_range }}</strong>@endif
+                                    {{ $moduleLabel ?? $sheetName ?? 'Ruang Kerja' }}@if($act->cell_range) • <strong class="text-sky-700 font-bold">{{ $act->cell_range }}</strong>@elseif(isset($act->details['row_number'])) • Baris {{ $act->details['row_number'] }}@endif
                                 </span>
                             @endif
 

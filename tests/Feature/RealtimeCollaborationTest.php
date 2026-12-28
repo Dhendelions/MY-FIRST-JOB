@@ -367,6 +367,11 @@ class RealtimeCollaborationTest extends TestCase
 
         $record->refresh();
         $this->assertEquals(750000.0, (float) $record->bonus);
+        $this->assertDatabaseHas('company_activity_logs', [
+            'user_id' => $this->owner->id,
+            'action' => 'payroll_record_updated',
+        ]);
+        $this->assertSame(1, \App\Models\CompanyActivityLog::where('action', 'payroll_record_updated')->count());
     }
 
     public function test_meal_allowance_save_broadcasts_and_prevents_concurrent_overwrite(): void
@@ -415,6 +420,20 @@ class RealtimeCollaborationTest extends TestCase
         Event::assertDispatched(MealAllowanceUpdated::class, function (MealAllowanceUpdated $event) {
             return $event->workspaceId === $this->monthWs->id && $event->action === 'row_added';
         });
+
+        Livewire::actingAs($this->owner)
+            ->test(MealAllowanceWorkspace::class, ['monthlyWorkspaceId' => $this->monthWs->id])
+            ->call('deleteRow', 0, $table->id);
+        Event::assertDispatched(MealAllowanceUpdated::class, function (MealAllowanceUpdated $event) use ($table) {
+            return $event->workspaceId === $this->monthWs->id
+                && $event->tableId === $table->id
+                && $event->action === 'row_deleted'
+                && $event->editor['id'] === $this->owner->id;
+        });
+        $this->assertDatabaseMissing('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'row_number' => 1,
+        ]);
     }
 
     public function test_views_inject_reverb_echo_client_without_exposing_secret(): void

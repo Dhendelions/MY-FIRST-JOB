@@ -6,7 +6,6 @@ use App\Models\PayrollAuditLog;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollRecord;
 use App\Models\PayrollThrRecord;
-use App\Services\ActivityLogger;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -95,13 +94,6 @@ class PayrollThrService
                 "Pembaruan data THR karyawan #{$record->employee_id}.",
                 $old,
                 $record->only(['base_salary', 'service_months', 'thr_amount', 'payment_status'])
-            );
-
-            ActivityLogger::logPayrollAction(
-                'payroll_thr_record_updated',
-                "Data THR karyawan #{$record->employee_id} diperbarui.",
-                $record,
-                ['period_id' => $period->id, 'employee_id' => $record->employee_id, 'changed_fields' => array_keys($data)]
             );
 
             return $record->fresh('employee');

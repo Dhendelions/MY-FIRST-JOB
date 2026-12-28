@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\MealAllowanceWorkspace;
+use App\Models\CompanyActivityLog;
 use App\Models\FisheriesGroup;
 use App\Models\MealAllowanceEntry;
 use App\Models\MealAllowanceTable;
@@ -130,7 +131,9 @@ class MealAllowanceWorkspaceTest extends TestCase
         $this->get(route('meal-allowance.workspace', [2027, 1]))
             ->assertOk()
             ->assertSee('min-w-0 overflow-hidden flex flex-col', false)
-            ->assertSee('meal-sheet-scroll flex-1 min-h-0 min-w-0', false);
+            ->assertSee('meal-sheet-scroll flex-1 min-h-0 min-w-0', false)
+            ->assertDontSee('Status koneksi real-time')
+            ->assertDontSee('Offline');
 
         $this->get(route('company.month', [2027, 1]))
             ->assertOk()
@@ -140,10 +143,126 @@ class MealAllowanceWorkspaceTest extends TestCase
         $this->get(route('company.workspace', [2027, 1]))
             ->assertOk()
             ->assertSee(route('meal-allowance.workspace', [2027, 1]))
+            ->assertDontSee('Status koneksi real-time')
+            ->assertDontSee('Offline')
             ->assertSee('M3 3h2l.4 2M7 13h10', false);
         $this->get(route('payroll.workspace', [2027, 1, 'absensi']))
             ->assertOk()
             ->assertSee(route('meal-allowance.workspace', [2027, 1]))
+            ->assertDontSee('Status koneksi real-time')
+            ->assertDontSee('Offline')
             ->assertSee('M3 3h2l.4 2M7 13h10', false);
+
+        $this->assertDatabaseHas('company_activity_logs', [
+            'user_id' => $owner->id,
+            'action' => 'meal_allowance_cell_changed',
+        ]);
+        $this->assertDatabaseHas('spreadsheet_activities', [
+            'group_id' => $group->id,
+            'user_id' => $owner->id,
+            'action' => 'meal_allowance_row_added',
+        ]);
+
+        CompanyActivityLog::create([
+            'user_id' => $owner->id,
+            'user_name' => $owner->name,
+            'action' => 'payroll_record_updated',
+            'resource_type' => 'PayrollRecord',
+            'description' => 'Payroll test activity',
+            'properties' => ['module' => 'payroll'],
+            'created_at' => now(),
+        ]);
+        CompanyActivityLog::create([
+            'user_id' => $owner->id,
+            'user_name' => $owner->name,
+            'action' => 'analisa_cell_changed',
+            'resource_type' => 'SpreadsheetActivity',
+            'description' => 'Analisa test activity',
+            'properties' => ['module' => 'analisa'],
+            'created_at' => now(),
+        ]);
+        $filteredActivity = $this->getJson(route('company.activity-logs.index', [
+            'module' => 'uang_makan',
+            'user_id' => $owner->id,
+            'date' => now('Asia/Jakarta')->toDateString(),
+        ]));
+        $filteredActivity->assertOk();
+        $this->assertStringContainsString('meal_allowance_cell_changed', $filteredActivity->json('table_html'));
+        $this->assertStringNotContainsString('Payroll test activity', $filteredActivity->json('table_html'));
+
+        $activityPage = $this->get(route('company.activity-logs.index'));
+        $activityPage->assertOk()
+            ->assertSee('name="module"', false)
+            ->assertSee('option value="all">Semua Tindakan', false)
+            ->assertSee('option value="analisa">Analisa', false)
+            ->assertSee('option value="payroll">Payroll', false)
+            ->assertSee('option value="uang_makan">Uang Makan', false)
+            ->assertSee('name="user_id"', false)
+            ->assertSee('name="date"', false)
+            ->assertDontSee('name="action"', false);
+        $payrollFilteredActivity = $this->getJson(route('company.activity-logs.index', ['module' => 'payroll']));
+        $payrollFilteredActivity->assertOk();
+        $this->assertStringContainsString('Payroll test activity', $payrollFilteredActivity->json('table_html'));
+        $analisaFilteredActivity = $this->getJson(route('company.activity-logs.index', ['module' => 'analisa']));
+        $analisaFilteredActivity->assertOk();
+        $this->assertStringContainsString('Analisa test activity', $analisaFilteredActivity->json('table_html'));
+
+        $changeCount = CompanyActivityLog::where('action', 'meal_allowance_cell_changed')->count();
+        $component->call('saveCell', 10, 'price', '42000', $table->id);
+        $this->assertSame($changeCount, CompanyActivityLog::where('action', 'meal_allowance_cell_changed')->count());
+
+        $component
+            ->assertSee('Hapus baris ini beserta seluruh datanya secara permanen', false)
+            ->call('deleteRow', 0, $table->id)
+            ->assertSet('tables.0.row_count', 11)
+            ->assertSet('tables.0.rows.9.price', '42000.00')
+            ->assertSet('total', 42000.0);
+
+        $this->assertDatabaseMissing('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'row_number' => 1,
+        ]);
+        $this->assertDatabaseHas('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'monthly_workspace_id' => $workspace->id,
+            'row_number' => 10,
+            'price' => '42000.00',
+        ]);
+        $this->assertDatabaseHas('company_activity_logs', [
+            'user_id' => $owner->id,
+            'action' => 'meal_allowance_row_deleted',
+        ]);
+        $this->assertDatabaseHas('spreadsheet_activities', [
+            'group_id' => $group->id,
+            'user_id' => $owner->id,
+            'action' => 'meal_allowance_row_deleted',
+        ]);
+        $component
+            ->call('saveCell', 9, 'price', '99999', $table->id, 0)
+            ->assertReturned(false)
+            ->assertDispatched('meal-allowance-conflict');
+        $this->assertDatabaseHas('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'row_number' => 10,
+            'price' => '42000.00',
+        ]);
+
+        $unrelatedTable = MealAllowanceTable::create([
+            'monthly_workspace_id' => $workspace->id,
+            'position' => 2,
+            'row_count' => 1,
+        ]);
+        $unrelatedEntry = MealAllowanceEntry::create([
+            'monthly_workspace_id' => $workspace->id,
+            'meal_allowance_table_id' => $unrelatedTable->id,
+            'row_number' => 1,
+            'item_name' => 'Record terpisah',
+        ]);
+        $table->delete();
+        $this->assertDatabaseMissing('meal_allowance_entries', ['meal_allowance_table_id' => $table->id]);
+        $this->assertDatabaseHas('meal_allowance_entries', [
+            'id' => $unrelatedEntry->id,
+            'meal_allowance_table_id' => $unrelatedTable->id,
+        ]);
     }
 }

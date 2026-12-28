@@ -103,6 +103,11 @@ class SpreadsheetModuleConsistencyTest extends TestCase
         $component->call('updateCell', $row->id, $columnA->id, '21', $source->version);
 
         $this->assertSame('42', $formulaCell->fresh()->value);
+        $this->assertDatabaseHas('company_activity_logs', [
+            'user_id' => $this->user->id,
+            'action' => 'analisa_cell_changed',
+            'resource_type' => 'SpreadsheetActivity',
+        ]);
     }
 
     public function test_cost_selection_stays_local_and_formula_commits_remain_correct(): void

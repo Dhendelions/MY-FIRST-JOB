@@ -6,7 +6,6 @@ use App\Models\PayrollAttendance;
 use App\Models\PayrollAuditLog;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollRecord;
-use App\Services\ActivityLogger;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -171,13 +170,6 @@ class PayrollCalculationService
                 $record->only(['base_salary', 'reference_base_salary', 'bonus', 'net_salary', 'salary_variance'])
             );
 
-            ActivityLogger::logPayrollAction(
-                'payroll_record_updated',
-                "Komponen payroll karyawan #{$record->employee_id} diperbarui.",
-                $record,
-                ['period_id' => $period->id, 'employee_id' => $record->employee_id, 'changed_fields' => array_keys($inputs)]
-            );
-
             return $record->fresh('employee');
         });
     }
@@ -207,13 +199,6 @@ class PayrollCalculationService
                 "Status pembayaran gaji karyawan #{$record->employee_id} diubah dari {$oldStatus} menjadi {$status}.",
                 ['payment_status' => $oldStatus],
                 ['payment_status' => $status, 'payment_method' => $record->payment_method, 'payment_reference' => $record->payment_reference]
-            );
-
-            ActivityLogger::logPayrollAction(
-                'payroll_payment_status_updated',
-                "Status pembayaran gaji karyawan #{$record->employee_id} diubah menjadi {$status}.",
-                $record,
-                ['period_id' => $period->id, 'employee_id' => $record->employee_id, 'payment_status' => $status]
             );
 
             return $record->fresh('employee');

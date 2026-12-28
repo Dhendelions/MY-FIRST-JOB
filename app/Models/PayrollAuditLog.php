@@ -50,7 +50,7 @@ class PayrollAuditLog extends Model
         ?User $user = null
     ): self {
         $user = $user ?? auth()->user();
-        return self::create([
+        $auditLog = self::create([
             'payroll_period_id' => $periodId,
             'user_id' => $user?->id,
             'user_name' => $user?->name ?? 'System',
@@ -63,5 +63,30 @@ class PayrollAuditLog extends Model
             'ip_address' => request()->ip(),
             'created_at' => now(),
         ]);
+
+        $companyAction = match ($action) {
+            'thr_record_updated' => 'payroll_thr_record_updated',
+            'employees_assigned' => 'payroll_employees_assigned',
+            default => str_starts_with($action, 'payroll_') ? $action : 'payroll_' . $action,
+        };
+        $metadata = [
+            'period_id' => $periodId,
+            'resource_type' => class_basename($entityType),
+            'resource_id' => $entityId,
+            'changed_fields' => array_keys($newValues ?? []),
+        ];
+        if (isset($newValues['employee_ids']) && is_array($newValues['employee_ids'])) {
+            $metadata['count'] = count($newValues['employee_ids']);
+        }
+
+        \App\Services\ActivityLogger::logPayrollAction(
+            $companyAction,
+            $description,
+            null,
+            $metadata,
+            $user
+        );
+
+        return $auditLog;
     }
 }

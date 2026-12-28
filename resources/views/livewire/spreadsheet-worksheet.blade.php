@@ -179,22 +179,6 @@
             <span class="truncate" x-text="remoteTypingSummary"></span>
         </div>
 
-        <div class="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] font-medium border shrink-0"
-             :class="{
-                'bg-sky-50 text-sky-700 border-sky-200/80': realtimeState === 'connected',
-                'bg-amber-50 text-amber-700 border-amber-200': realtimeState === 'connecting' || realtimeState === 'reconnecting',
-                'bg-slate-50 text-slate-500 border-slate-200': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
-             }"
-             :title="onlineMembers.length ? ('Online: ' + onlineMembers.map(m => m.name).join(', ')) : 'Status koneksi real-time'">
-            <span class="w-1.5 h-1.5 rounded-full shrink-0"
-                  :class="{
-                    'bg-sky-500': realtimeState === 'connected',
-                    'bg-amber-500 animate-pulse': realtimeState === 'connecting' || realtimeState === 'reconnecting',
-                    'bg-slate-400': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
-                  }"></span>
-            <span x-text="onlineMembers.length > 0 ? (onlineMembers.length + ' Online') : (realtimeState === 'connected' ? 'Live' : 'Offline')"></span>
-        </div>
-
         <!-- Auto-save Status Badge (Memproses... -> Tersimpan) -->
         <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border shrink-0 transition-colors"
              :class="{

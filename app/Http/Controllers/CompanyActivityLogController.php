@@ -31,6 +31,27 @@ class CompanyActivityLogController extends Controller
         $this->authorizeOwner();
 
         $query = CompanyActivityLog::with('actor');
+        $selectedModule = (string) $request->input('module', 'all');
+        $modules = ['analisa', 'payroll', 'uang_makan'];
+        if (!in_array($selectedModule, array_merge(['all'], $modules), true)) {
+            $selectedModule = 'all';
+        }
+
+        if ($selectedModule !== 'all') {
+            $query->where(function ($q) use ($selectedModule) {
+                $q->where('properties->module', $selectedModule);
+                if ($selectedModule === 'analisa') {
+                    $q->orWhere('action', 'like', 'analisa_%')
+                      ->orWhere('resource_type', 'SpreadsheetActivity');
+                } elseif ($selectedModule === 'payroll') {
+                    $q->orWhere('action', 'like', 'payroll_%')
+                      ->orWhere('resource_type', 'like', 'Payroll%');
+                } else {
+                    $q->orWhere('action', 'like', 'meal_allowance_%')
+                      ->orWhere('resource_type', 'like', 'MealAllowance%');
+                }
+            });
+        }
 
         if ($request->filled('search')) {
             $search = trim($request->input('search'));
@@ -69,7 +90,6 @@ class CompanyActivityLogController extends Controller
 
         $logs = $query->orderBy('created_at', 'desc')->paginate(20)->withQueryString();
 
-        $actions = CompanyActivityLog::distinct()->pluck('action')->filter()->values();
         $users = User::orderBy('name')->get(['id', 'name', 'email', 'role']);
 
         $appTz = config('app.timezone', 'Asia/Jakarta');
@@ -87,11 +107,12 @@ class CompanyActivityLogController extends Controller
             return response()->json([
                 'stats' => $stats,
                 'selected_date_label' => $selectedDateLabel,
+                'selected_module' => $selectedModule,
                 'table_html' => view('company.activity_logs.partials.table', compact('logs'))->render(),
             ]);
         }
 
-        return view('company.activity_logs.index', compact('logs', 'actions', 'users', 'stats', 'selectedDateLabel'));
+        return view('company.activity_logs.index', compact('logs', 'users', 'stats', 'selectedDateLabel', 'selectedModule'));
     }
 }
 

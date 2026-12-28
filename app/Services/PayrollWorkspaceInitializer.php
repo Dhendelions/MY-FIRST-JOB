@@ -362,12 +362,6 @@ class PayrollWorkspaceInitializer
                     ['employee_ids' => $ids, 'created' => $createdCounts]
                 );
 
-                ActivityLogger::logPayrollAction(
-                    'payroll_employees_assigned',
-                    'Penetapan karyawan terpilih ke periode Payroll.',
-                    $period,
-                    ['period_id' => $period->id, 'count' => count($ids)]
-                );
             }
 
             return $createdCounts;

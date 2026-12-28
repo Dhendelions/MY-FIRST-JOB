@@ -51,6 +51,7 @@ class ActivityLogger
     ): CompanyActivityLog {
         $safeMetadata = [];
         $allowedKeys = ['year', 'month', 'period_id', 'employee_id', 'employee_name', 'changed_fields', 'payment_status', 'count', 'format', 'worker_name', 'day_number', 'resource_type', 'resource_id'];
+        $safeMetadata['module'] = 'payroll';
         foreach ($allowedKeys as $k) {
             if (array_key_exists($k, $metadata)) {
                 $safeMetadata[$k] = $metadata[$k];

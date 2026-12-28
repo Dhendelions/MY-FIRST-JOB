@@ -18,7 +18,7 @@ class SpreadsheetActivityRecorder
         $details['user_name'] = $details['user_name'] ?? $user->name;
         $details['sheet_name'] = $details['sheet_name'] ?? $sheet->name;
 
-        return SpreadsheetActivity::create([
+        $activity = SpreadsheetActivity::create([
             'event_uuid' => (string) Str::uuid(),
             'group_id' => $sheet->group_id,
             'sheet_id' => $sheet->id,
@@ -30,6 +30,23 @@ class SpreadsheetActivityRecorder
             'details' => $details ?: null,
             'committed_at' => now(),
         ]);
+
+        ActivityLogger::log(
+            'analisa_' . $action,
+            "Aktivitas Analisa {$action} pada lembar {$sheet->name}" . ($range ? " ({$range})" : '') . '.',
+            $activity,
+            [
+                'module' => 'analisa',
+                'spreadsheet_action' => $action,
+                'sheet_name' => $sheet->name,
+                'cell_range' => $range,
+                'old_value' => $old,
+                'new_value' => $new,
+            ],
+            $user
+        );
+
+        return $activity;
     }
 
     /** Record workspace-level activities (membership, settings, sheets, etc.) */
