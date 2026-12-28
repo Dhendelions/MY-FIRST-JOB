@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use App\Models\GroupMember;
 use App\Models\User;
 use App\Services\DashboardKpiService;
@@ -48,9 +49,21 @@ class DashboardController extends Controller
         $totalMembers = GroupMember::whereIn('group_id', $userGroupIds)->where('status', 'Aktif')->count();
 
         // Owner-only Executive KPIs (strictly guarded server-side; non-Owners receive null)
-        $ownerKpis = ($user && $user->isOwner() && $user->isActive())
-            ? app(DashboardKpiService::class)->getOwnerDashboardKpis($user)
-            : null;
+        $ownerKpis = null;
+        if ($user && $user->isOwner() && $user->isActive()) {
+            try {
+                $ownerKpis = app(DashboardKpiService::class)->getOwnerDashboardKpis($user);
+            } catch (\Throwable $exception) {
+                // A reporting query must never make the authenticated dashboard
+                // unavailable. Keep the original exception observable for the
+                // deployment/database fix, while preserving access to all modules.
+                Log::error('Owner dashboard KPI calculation failed.', [
+                    'user_id' => $user->id,
+                    'exception' => $exception,
+                ]);
+                $ownerKpis = $this->ownerKpiFallback($user);
+            }
+        }
 
         // User notifications from database
         $notifications = $user->notifications()->take(10)->get();
@@ -88,7 +101,21 @@ class DashboardController extends Controller
         );
 
         $year = $request->filled('year') ? (int) $request->query('year') : null;
-        $kpis = app(DashboardKpiService::class)->getOwnerDashboardKpis($user, $year);
+        try {
+            $kpis = app(DashboardKpiService::class)->getOwnerDashboardKpis($user, $year);
+        } catch (\Throwable $exception) {
+            Log::error('Owner dashboard KPI refresh failed.', [
+                'user_id' => $user->id,
+                'year' => $year,
+                'exception' => $exception,
+            ]);
+
+            return response()->json([
+                'status' => 'degraded',
+                'message' => 'Ringkasan KPI sedang tidak tersedia. Dashboard tetap dapat digunakan.',
+                'data' => $this->ownerKpiFallback($user, $year),
+            ], 200);
+        }
 
         return response()->json([
             'status' => 'success',
@@ -134,5 +161,22 @@ class DashboardController extends Controller
     {
         Auth::user()->unreadNotifications()->update(['is_read' => true]);
         return back()->with('success', 'Semua notifikasi telah ditandai dibaca.');
+    }
+
+    /** @return array<string, mixed> */
+    private function ownerKpiFallback(User $user, ?int $year = null): array
+    {
+        $targetYear = $year ?? (int) date('Y');
+        $activeTeamCount = User::query()->where('is_active', true)->count();
+
+        return [
+            'target_year' => $targetYear,
+            'has_operational_year' => false,
+            'period_label' => 'Ringkasan KPI sedang dimuat',
+            'omzet' => ['value' => 0.0, 'formatted' => 'Memuat…', 'has_data' => false, 'status_text' => 'Menunggu data KPI.', 'source' => 'Analisa'],
+            'pengeluaran' => ['value' => 0.0, 'formatted' => 'Memuat…', 'raw_materials' => 0.0, 'operational_cost' => 0.0, 'payroll' => 0.0, 'has_data' => false, 'status_text' => 'Menunggu data KPI.', 'source' => 'Analisa, Payroll, dan Uang Makan'],
+            'laba' => ['value' => null, 'formatted' => 'Memuat…', 'has_data' => false, 'is_negative' => false, 'status_text' => 'Menunggu data KPI.', 'source' => 'Analisa'],
+            'rekan_tim' => ['count' => $activeTeamCount, 'formatted' => number_format($activeTeamCount, 0, ',', '.') . ' Orang', 'status_text' => 'Akun aktif saat ini.', 'source' => 'Manajemen Pengguna'],
+        ];
     }
 }

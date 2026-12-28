@@ -42,7 +42,8 @@
                     this.loadingKpis = false;
                 }
             }
-         }">
+         }"
+         x-init="$nextTick(() => refreshKpis())">
         <div class="flex flex-wrap items-center justify-between gap-2 px-1">
             <div class="flex items-center gap-2 text-xs text-[#7B8794]">
                 <span class="font-bold text-[#142B4A] uppercase tracking-wider">Ringkasan Eksekutif</span>
