@@ -322,8 +322,18 @@ window.spreadsheetWorksheet = function($wire) {
 
         // Inline cell edit mode state
         editingCell: null,
+        editingExpectedVersion: null,
         editValue: '',
         originalEditValue: '',
+
+        // Real-time collaboration state
+        collabChannel: null,
+        collabUnsubStatus: null,
+        realtimeState: 'idle',
+        onlineMembers: [],
+        remoteCursors: {},
+        remoteTypingSummary: '',
+        typingClearTimer: null,
 
         // Formula bar state
         activeCoord: '',
@@ -376,6 +386,12 @@ window.spreadsheetWorksheet = function($wire) {
             installSpreadsheetMorphRelay();
             // Populate in-memory cells map from rendered DOM inputs
             this.initCellsMap();
+            this.connectRealtimeChannel(this.currentSheetId);
+            if (window.DadhenRealtime) {
+                this.collabUnsubStatus = window.DadhenRealtime.onStatusChange((state) => {
+                    this.realtimeState = state;
+                });
+            }
 
             const initialCoord = $wire.activeCellCoord || null;
             this.selectedCell = initialCoord;
@@ -517,10 +533,13 @@ window.spreadsheetWorksheet = function($wire) {
                 this.selectedR = 0;
                 this.selectedC = 0;
                 this.editingCell = null;
+                this.editingExpectedVersion = null;
                 this.activeFormula = '';
                 this.originalFormulaValue = this.activeFormula;
                 this.isFormulaBarFocused = false;
                 this.cellsMap = {};
+                this.clearAllRemoteCursors();
+                this.connectRealtimeChannel(this.currentSheetId);
                 this.$nextTick(() => {
                     this.initCellsMap();
                 });
@@ -607,6 +626,242 @@ window.spreadsheetWorksheet = function($wire) {
             this.headerResizeObserver?.disconnect();
             if (this.scrollExtensionFrame) cancelAnimationFrame(this.scrollExtensionFrame);
             if (this.morphRefreshFrame) cancelAnimationFrame(this.morphRefreshFrame);
+            if (this.typingClearTimer) clearTimeout(this.typingClearTimer);
+            if (this.collabUnsubStatus) this.collabUnsubStatus();
+            this.collabChannel?.leave();
+            this.collabChannel = null;
+        },
+
+        connectRealtimeChannel(sheetId) {
+            if (!window.DadhenRealtime || !sheetId) return;
+            this.collabChannel?.leave();
+            this.clearAllRemoteCursors();
+
+            this.collabChannel = window.DadhenRealtime.join('analisa.sheet.' + sheetId, {
+                onHere: (members) => {
+                    this.onlineMembers = members || [];
+                },
+                onJoining: (member, members) => {
+                    this.onlineMembers = members || [];
+                    if (member && Number(member.id) !== Number(window.DadhenRealtime.getCurrentUser().id)) {
+                        window.DadhenRealtime.notify(member.name + ' bergabung ke lembar Analisa', 'info', 'join:' + member.id, 3000);
+                    }
+                },
+                onLeaving: (member, members) => {
+                    this.onlineMembers = members || [];
+                    if (member) {
+                        Object.keys(this.remoteCursors).forEach((c) => {
+                            if (Number(this.remoteCursors[c]?.userId) === Number(member.id)) {
+                                this.clearRemoteCursorCoord(c, true);
+                            }
+                        });
+                    }
+                },
+                onError: () => {
+                    this.realtimeState = 'unavailable';
+                },
+                whispers: {
+                    'cell-focus': (payload) => {
+                        if (!payload || !payload.coord) return;
+                        this.clearRemoteCursorsForTab(payload.tab_id, payload.coord);
+                        this.setRemoteCursor(payload.coord, payload);
+                    },
+                    'cell-typing': (payload) => {
+                        if (!payload || !payload.coord) return;
+                        this.clearRemoteCursorsForTab(payload.tab_id, payload.coord);
+                        this.setRemoteCursor(payload.coord, payload);
+                        const editorName = payload.user_name || 'Rekan Tim';
+                        this.remoteTypingSummary = editorName + ' sedang mengetik di ' + payload.coord + '...';
+                        if (this.typingClearTimer) clearTimeout(this.typingClearTimer);
+                        this.typingClearTimer = setTimeout(() => { this.remoteTypingSummary = ''; }, 3000);
+
+                        if (this.editingCell !== payload.coord && !this.cellSaveQueues[payload.coord]?.pending) {
+                            const input = document.getElementById('cell-' + payload.coord);
+                            if (input && typeof payload.value === 'string') {
+                                input.value = payload.value;
+                            }
+                        }
+                        window.DadhenRealtime.notify(
+                            editorName + ' sedang mengedit sel ' + payload.coord,
+                            'info',
+                            'typing-toast:' + (payload.user_id || editorName) + ':' + payload.coord,
+                            4500
+                        );
+                    },
+                    'cell-blur': (payload) => {
+                        if (!payload || !payload.coord) return;
+                        this.clearRemoteCursorCoord(payload.coord, !payload.committed);
+                        if (this.typingClearTimer) clearTimeout(this.typingClearTimer);
+                        this.remoteTypingSummary = '';
+                    },
+                },
+                events: {
+                    '.AnalisaCellSaved': (payload) => {
+                        if (!payload || Number(payload.sheet_id) !== Number(this.currentSheetId)) return;
+                        const coord = payload.coord;
+                        const editorName = payload.editor?.name || 'Rekan Tim';
+                        this.clearRemoteCursorCoord(coord, false);
+                        this.remoteTypingSummary = '';
+
+                        if (this.editingCell === coord) {
+                            window.DadhenRealtime.notify(
+                                'Perhatian: Sel ' + coord + ' baru disimpan oleh ' + editorName + '. Menyimpan edit Anda akan dicegah jika berbenturan.',
+                                'warning',
+                                'concurrent:' + coord,
+                                2500
+                            );
+                        } else if (!this.cellSaveQueues[coord]?.pending) {
+                            this.applyRemoteSavedCell(coord, payload);
+                            window.DadhenRealtime.notify(
+                                editorName + ' memperbarui sel ' + coord + ' (' + (payload.saved_at || '') + ')',
+                                'success',
+                                'saved:' + (payload.editor?.id || editorName) + ':' + coord + ':' + payload.version,
+                                1500
+                            );
+                        }
+                    },
+                    '.AnalisaStructureUpdated': (payload) => {
+                        if (!payload || Number(payload.sheet_id) !== Number(this.currentSheetId)) return;
+                        const editorName = payload.editor?.name || 'Rekan Tim';
+                        window.DadhenRealtime.notify(
+                            editorName + ': ' + (payload.detail || 'Struktur lembar kerja diperbarui'),
+                            'info',
+                            'struct:' + (payload.action || 'update') + ':' + (payload.saved_at || ''),
+                            1800
+                        );
+                        if (!this.editingCell && typeof $wire.syncChanges === 'function') {
+                            $wire.syncChanges().then(() => {
+                                this.$nextTick(() => this.initCellsMap());
+                            });
+                        }
+                    },
+                },
+            });
+        },
+
+        setRemoteCursor(coord, payload) {
+            this.remoteCursors[coord] = {
+                tabId: payload.tab_id,
+                userId: payload.user_id,
+                userName: payload.user_name || 'Rekan Tim',
+                userRole: payload.user_role || '',
+                value: payload.value ?? null,
+                updatedAt: Date.now(),
+            };
+            const td = document.getElementById('td-' + coord);
+            if (td) {
+                td.classList.add('is-remote-editing');
+                td.setAttribute('data-remote-editor', payload.user_name || 'Rekan Tim');
+            }
+        },
+
+        clearRemoteCursorsForTab(tabId, keepCoord) {
+            Object.keys(this.remoteCursors).forEach((coord) => {
+                if (coord !== keepCoord && this.remoteCursors[coord]?.tabId === tabId) {
+                    this.clearRemoteCursorCoord(coord, true);
+                }
+            });
+        },
+
+        clearRemoteCursorCoord(coord, restoreDisplay = false) {
+            delete this.remoteCursors[coord];
+            const td = document.getElementById('td-' + coord);
+            if (td) {
+                td.classList.remove('is-remote-editing');
+                td.removeAttribute('data-remote-editor');
+            }
+            if (restoreDisplay && this.editingCell !== coord && !this.cellSaveQueues[coord]?.pending) {
+                const cell = this.cellsMap[coord];
+                const input = document.getElementById('cell-' + coord);
+                if (cell && input) {
+                    input.value = cell.display !== undefined ? cell.display : (cell.val || '');
+                }
+            }
+        },
+
+        clearAllRemoteCursors() {
+            Object.keys(this.remoteCursors).forEach((c) => this.clearRemoteCursorCoord(c, false));
+            this.remoteCursors = {};
+            this.remoteTypingSummary = '';
+        },
+
+        applyRemoteSavedCell(coord, payload) {
+            if (!coord) return;
+            const displayVal = String(payload.display ?? payload.val ?? '');
+            const rawVal = String(payload.val ?? '');
+            const formula = String(payload.formula ?? '');
+            const version = Number(payload.version || 1);
+
+            if (!this.cellsMap[coord]) {
+                this.cellsMap[coord] = {
+                    coord: coord,
+                    rowId: payload.row_id || null,
+                    colId: payload.col_id || null,
+                    version: version,
+                };
+            }
+            const cell = this.cellsMap[coord];
+            cell.val = rawVal;
+            cell.formula = formula;
+            cell.display = displayVal;
+            cell.version = version;
+
+            const input = document.getElementById('cell-' + coord);
+            if (input) {
+                input.value = displayVal;
+                input.dataset.val = rawVal;
+                input.dataset.formula = formula;
+                input.dataset.version = version;
+            }
+
+            const td = document.getElementById('td-' + coord);
+            if (td) {
+                let marker = td.querySelector('.formula-marker');
+                if (formula) {
+                    if (!marker) {
+                        marker = document.createElement('div');
+                        marker.className = 'formula-marker absolute top-0 right-0 w-1.5 h-1.5 border-t-2 border-r-2 border-sky-500/70 pointer-events-none z-10';
+                        td.appendChild(marker);
+                    }
+                    marker.title = 'Formula: ' + formula;
+                } else if (marker) {
+                    marker.remove();
+                }
+            }
+
+            if (coord === this.selectedCell && !this.editingCell) {
+                this.activeFormula = formula || displayVal;
+                this.originalFormulaValue = this.activeFormula;
+            }
+
+            for (const [depCoord, dep] of Object.entries(payload.changed_cells || {})) {
+                if (depCoord === this.editingCell || this.cellSaveQueues[depCoord]?.pending) continue;
+                const depVal = String(dep.value ?? dep.val ?? '');
+                const depFormula = String(dep.formula ?? '');
+                const depDisplay = String(dep.display ?? depVal);
+                const depVersion = Number(dep.version || 1);
+
+                if (this.cellsMap[depCoord]) {
+                    this.cellsMap[depCoord].val = depVal;
+                    this.cellsMap[depCoord].formula = depFormula;
+                    this.cellsMap[depCoord].display = depDisplay;
+                    this.cellsMap[depCoord].version = depVersion;
+                }
+                const depInput = document.getElementById('cell-' + depCoord);
+                if (depInput) {
+                    depInput.value = depDisplay;
+                    depInput.dataset.val = depVal;
+                    depInput.dataset.formula = depFormula;
+                    depInput.dataset.version = depVersion;
+                }
+                if (depCoord === this.selectedCell && !this.editingCell) {
+                    this.activeFormula = depFormula || depDisplay;
+                    this.originalFormulaValue = this.activeFormula;
+                }
+            }
+
+            this.buildFormulaDependents();
+            this.saveStatus = 'Tersinkron ' + (payload.saved_at || '');
         },
 
         initCellsMap() {
@@ -726,6 +981,18 @@ window.spreadsheetWorksheet = function($wire) {
 
             this.editingCell = coord;
             const cellData = this.cellsMap[coord];
+            this.editingExpectedVersion = cellData ? Number(cellData.version || 0) : 0;
+
+            const remoteEditor = this.remoteCursors[coord];
+            if (remoteEditor && window.DadhenRealtime) {
+                window.DadhenRealtime.notify(
+                    remoteEditor.userName + ' sedang mengedit sel ' + coord + ' saat ini.',
+                    'warning',
+                    'busy:' + coord,
+                    3000
+                );
+            }
+            this.collabChannel?.whisper('cell-focus', { coord: coord, rowId: rowId, colId: colId });
             // The previous value is always from cellsMap (formula string or raw value).
             // rawValue may be a single key character (typed by user) or undefined/null (F2/dblclick).
             const prevVal = cellData ? (cellData.formula || cellData.val) : '';
@@ -767,6 +1034,10 @@ window.spreadsheetWorksheet = function($wire) {
         handleCellInput(event, coord) {
             this.editValue = event.target.value;
             this.activeFormula = event.target.value;
+            this.collabChannel?.whisperDebounced('typing:' + coord, 'cell-typing', {
+                coord: coord,
+                value: event.target.value,
+            }, 140);
         },
 
         /**
@@ -780,8 +1051,10 @@ window.spreadsheetWorksheet = function($wire) {
             const input = document.getElementById('cell-' + coord);
             const newValue = input ? String(input.value).trim() : (this.editValue !== null ? String(this.editValue).trim() : '');
             const changed = newValue !== this.originalEditValue;
+            const expectedVersionAtStart = this.editingExpectedVersion;
 
             this.editingCell = null;
+            this.editingExpectedVersion = null;
             if (input) input.readOnly = true;
 
             const td = document.getElementById('td-' + coord);
@@ -789,6 +1062,8 @@ window.spreadsheetWorksheet = function($wire) {
                 td.classList.remove('is-editing');
                 td.classList.add('is-selected');
             }
+
+            this.collabChannel?.whisper('cell-blur', { coord: coord, committed: changed });
 
             if (changed) {
                 if (newValue.startsWith('=')) {
@@ -806,7 +1081,7 @@ window.spreadsheetWorksheet = function($wire) {
                 this.updateCellLocally(coord, newValue, rowId, colId);
 
                 // 2. Background persistence to server
-                this.saveCellToServer(coord, rowId, colId, rowOrder, colOrder, newValue);
+                this.saveCellToServer(coord, rowId, colId, rowOrder, colOrder, newValue, expectedVersionAtStart);
             }
 
             if (navigateDown) {
@@ -916,13 +1191,13 @@ window.spreadsheetWorksheet = function($wire) {
             }
         },
 
-        saveCellToServer(coord, rowId, colId, rowOrder, colOrder, newValue) {
+        saveCellToServer(coord, rowId, colId, rowOrder, colOrder, newValue, expectedVersionOverride = null) {
             this.saveStatus = 'Memproses...';
             delete this.failedCellSaves[coord];
             const queue = this.cellSaveQueues[coord] || { running: false, pending: null, waiters: [], debounceTimer: null };
             // Coalesce rapid commits to the same cell. This mirrors normal
             // spreadsheet behavior: the final committed value is authoritative.
-            queue.pending = { rowId, colId, rowOrder, colOrder, newValue };
+            queue.pending = { rowId, colId, rowOrder, colOrder, newValue, expectedVersionOverride };
             this.cellSaveQueues[coord] = queue;
             // Blur/Enter commits are already infrequent compared with input
             // events. A short debounce still coalesces rapid revisits to the
@@ -945,9 +1220,10 @@ window.spreadsheetWorksheet = function($wire) {
 
             const persist = (rowId, colId) => {
                 const cell = this.cellsMap[coord];
-                // Read the version immediately before dispatching, after any
-                // preceding request confirmation has updated the local map.
-                const version = cell ? cell.version : 0;
+                // Read the version captured when editing started if provided, or latest cell version.
+                const version = request.expectedVersionOverride !== null && request.expectedVersionOverride !== undefined
+                    ? Number(request.expectedVersionOverride)
+                    : (cell ? Number(cell.version || 0) : 0);
                 return this.persistCellRequest(rowId, colId, request.newValue, version)
                     .then((payload) => {
                         this.applySavedCellResponse(coord, payload);
@@ -977,6 +1253,27 @@ window.spreadsheetWorksheet = function($wire) {
                     delete this.failedCellSaves[coord];
                 })
                 .catch((err) => {
+                    if (err && err.status === 409 && err.payload?.cell) {
+                        const serverCell = err.payload.cell;
+                        this.applyRemoteSavedCell(coord, {
+                            val: serverCell.value ?? '',
+                            formula: serverCell.formula ?? '',
+                            display: serverCell.value ?? '',
+                            version: Number(serverCell.version || 1),
+                            changed_cells: {},
+                        });
+                        this.saveStatus = 'Konflik disinkronkan';
+                        delete this.failedCellSaves[coord];
+                        if (window.DadhenRealtime) {
+                            window.DadhenRealtime.notify(
+                                'Konflik edit di ' + coord + ': sel sudah diubah pengguna lain. Nilai terbaru telah dimuat.',
+                                'warning',
+                                'conflict:' + coord,
+                                2500
+                            );
+                        }
+                        return;
+                    }
                     console.error('Save error', err);
                     this.saveStatus = 'Gagal menyimpan';
                     this.failedCellSaves[coord] = request;
@@ -1005,14 +1302,13 @@ window.spreadsheetWorksheet = function($wire) {
 
         async persistCellRequest(rowId, colId, value, expectedVersion) {
             const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+            const headers = window.DadhenRealtime
+                ? window.DadhenRealtime.headers({ 'Accept': 'application/json', 'Content-Type': 'application/json' })
+                : { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf || '' };
             const response = await fetch(this.cellSaveEndpoint, {
                 method: 'POST',
                 credentials: 'same-origin',
-                headers: {
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': csrf || '',
-                },
+                headers: headers,
                 body: JSON.stringify({
                     row_id: rowId,
                     column_id: colId,
@@ -1023,6 +1319,7 @@ window.spreadsheetWorksheet = function($wire) {
             const payload = await response.json().catch(() => ({}));
             if (!response.ok) {
                 const error = new Error(payload.message || 'Gagal menyimpan perubahan.');
+                error.status = response.status;
                 error.payload = payload;
                 throw error;
             }
@@ -1248,6 +1545,8 @@ window.spreadsheetWorksheet = function($wire) {
                 td.classList.add('is-selected');
             }
             this.editingCell = null;
+            this.editingExpectedVersion = null;
+            this.collabChannel?.whisper('cell-blur', { coord: coord, committed: false });
         },
 
         /**

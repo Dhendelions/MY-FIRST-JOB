@@ -171,10 +171,12 @@ class CompanyAnalyticsUangMakanReworkTest extends TestCase
         $service = app(CompanyAnalyticsService::class);
         $overview = $service->getCompanyOverview(2028, null, $this->owner);
 
-        // Net profit subtracts Cost (2M) and Uang Makan (1.25M) from Margin (10M) = 6.75M without double-counting
+        // Net profit preserves exact Rank formula: Margin (10M) - Cost (2M) - Payroll (0) = 8M;
+        // Uang Makan (1.25M) is tracked separately without altering Rank Net Profit!
         $this->assertEquals(1250000.0, $overview['financial_summary']['total_meal_allowance']);
         $this->assertEquals(2000000.0, $overview['financial_summary']['total_cost']);
-        $this->assertEquals(6750000.0, $overview['financial_summary']['total_nett']);
+        $this->assertEquals(8000000.0, $overview['financial_summary']['total_nett']);
+        $this->assertEquals(6750000.0, $overview['financial_summary']['total_nett_after_meal_allowance']);
         $this->assertEquals(1250000.0, $overview['meal_allowance_overview']['total_amount']);
         $this->assertEquals(625000.0, $overview['meal_allowance_overview']['average_per_month']);
         $this->assertEquals('Februari', $overview['meal_allowance_overview']['highest_month']['name']);

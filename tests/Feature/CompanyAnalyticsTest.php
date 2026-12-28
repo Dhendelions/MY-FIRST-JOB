@@ -54,31 +54,31 @@ class CompanyAnalyticsTest extends TestCase
             'created_by' => $this->owner->id,
         ]);
 
-        // Tab 1: Overview
+        // Tab 1: Overview (Ringkasan)
         $resOverview = $this->actingAs($this->owner)->get(route('company.analytics', ['tab' => 'overview']));
         $resOverview->assertOk();
-        $resOverview->assertSee('Company Analytics');
-        $resOverview->assertSee('1. Overview');
+        $resOverview->assertSee('Analitik Perusahaan');
+        $resOverview->assertSee('1. Ringkasan');
 
         // Tab 2: Financial Analytics
         $resFinancial = $this->actingAs($this->owner)->get(route('company.analytics', ['tab' => 'financial']));
         $resFinancial->assertOk();
-        $resFinancial->assertSee('2. Financial Analytics');
+        $resFinancial->assertSee('2. Analitik Keuangan');
 
         // Tab 3: Operational Analytics
         $resOperational = $this->actingAs($this->owner)->get(route('company.analytics', ['tab' => 'operational']));
         $resOperational->assertOk();
-        $resOperational->assertSee('3. Operational Analytics');
+        $resOperational->assertSee('3. Analitik Operasional');
 
         // Tab 4: Yearly Comparison
         $resComparisonTab = $this->actingAs($this->owner)->get(route('company.analytics', ['tab' => 'comparison']));
         $resComparisonTab->assertOk();
-        $resComparisonTab->assertSee('4. Yearly Comparison');
+        $resComparisonTab->assertSee('6. Komparasi Tahunan');
 
-        // Direct Route: Yearly Comparison
+        // Direct Route: Yearly Comparison (Komparasi Tahunan)
         $resComparisonDirect = $this->actingAs($this->owner)->get(route('company.yearly-comparison'));
         $resComparisonDirect->assertOk();
-        $resComparisonDirect->assertSee('Yearly Comparison');
+        $resComparisonDirect->assertSee('Komparasi Tahunan');
     }
 
     public function test_admin_is_strictly_forbidden_from_company_analytics(): void

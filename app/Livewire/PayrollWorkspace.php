@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Events\PayrollPeriodUpdated;
 use App\Models\PayrollAttendance;
 use App\Models\PayrollBoronganBatch;
 use App\Models\PayrollEmployee;
@@ -17,6 +18,7 @@ use App\Services\Payroll\PayrollFormulaParityEngine;
 use App\Services\Payroll\PayrollThrService;
 use App\Services\PayrollWorkspaceInitializer;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Livewire\Attributes\Locked;
@@ -111,6 +113,28 @@ class PayrollWorkspace extends Component
 
         if ($changes === []) {
             return ['status' => 'ok', 'saved_count' => 0];
+        }
+
+        // Optimistic version check per edited cell key to prevent silent overwrites
+        foreach ($changes as $change) {
+            $collabKey = trim((string) ($change['collab_key'] ?? ''));
+            if ($collabKey === '' || !array_key_exists('expected_version', $change) || $change['expected_version'] === null) {
+                continue;
+            }
+            $expectedVersion = (int) $change['expected_version'];
+            $currentVersion = (int) Cache::get($this->payrollVersionCacheKey($period->id, $collabKey), 0);
+            if ($expectedVersion !== $currentVersion) {
+                $msg = 'Konflik edit: sel yang Anda ubah baru saja disimpan di sesi lain. Data terbaru telah dimuat ulang.';
+                $this->dispatch('payroll-conflict', collabKey: $collabKey, currentVersion: $currentVersion);
+                $this->dispatch('payroll-save-error', message: $msg);
+                $this->dispatch('toast', message: $msg, type: 'warning');
+                return [
+                    'status' => 'conflict',
+                    'message' => $msg,
+                    'conflict_key' => $collabKey,
+                    'current_version' => $currentVersion,
+                ];
+            }
         }
 
         $attendanceService = app(PayrollAttendanceService::class);
@@ -561,8 +585,39 @@ class PayrollWorkspace extends Component
                 }
             });
 
+            $versions = [];
+            $appliedChanges = [];
+            foreach ($changes as $change) {
+                $collabKey = trim((string) ($change['collab_key'] ?? ''));
+                $nextVer = null;
+                if ($collabKey !== '') {
+                    $cacheKey = $this->payrollVersionCacheKey($period->id, $collabKey);
+                    $nextVer = ((int) Cache::get($cacheKey, 0)) + 1;
+                    Cache::put($cacheKey, $nextVer, now()->addDays(7));
+                    $versions[$collabKey] = $nextVer;
+                }
+                $appliedChanges[] = [
+                    'collab_key' => $collabKey,
+                    'type' => (string) ($change['type'] ?? ''),
+                    'value' => $change['value'] ?? null,
+                    'version' => $nextVer,
+                ];
+            }
+
+            rescue(function () use ($period, $appliedChanges, $versions): void {
+                broadcast(new PayrollPeriodUpdated(
+                    periodId: $period->id,
+                    tab: $this->activeTab,
+                    action: 'batch_saved',
+                    appliedChanges: $appliedChanges,
+                    versions: $versions,
+                    editor: PayrollPeriodUpdated::editorFromUser(Auth::user()),
+                    savedAt: now()->format('H:i:s'),
+                ))->toOthers();
+            }, report: false);
+
             $this->dispatch('payroll-saved', message: 'Perubahan tersimpan');
-            return ['status' => 'ok', 'saved_count' => count($changes)];
+            return ['status' => 'ok', 'saved_count' => count($changes), 'versions' => $versions];
         } catch (Throwable $e) {
             $msg = $e->getMessage() ?: 'Gagal menyimpan perubahan payroll.';
             $this->dispatch('payroll-save-error', message: $msg);
@@ -604,6 +659,9 @@ class PayrollWorkspace extends Component
 
         $this->showEmployeeModal = false;
         $totalAdded = ($counts['payroll_records'] ?? 0) + ($counts['borongan_summaries'] ?? 0);
+        if ($totalAdded > 0) {
+            $this->broadcastPayrollStructure($period, 'employees_assigned');
+        }
         $this->dispatch('toast', message: $totalAdded > 0 ? "{$totalAdded} karyawan berhasil ditetapkan ke periode ini." : 'Karyawan terpilih sudah terdaftar di periode ini.', type: 'success');
     }
 
@@ -739,6 +797,7 @@ class PayrollWorkspace extends Component
 
         $this->reset(['newBatchDateLabel', 'newBatchDate', 'newBatchRawMaterialKg']);
         $this->showBatchModal = false;
+        $this->broadcastPayrollStructure($period, 'batch_created');
         $this->dispatch('toast', message: 'Batch borongan baru berhasil ditambahkan.', type: 'success');
     }
 
@@ -753,6 +812,7 @@ class PayrollWorkspace extends Component
 
         $batch = PayrollBoronganBatch::where('payroll_period_id', $period->id)->findOrFail($batchId);
         app(PayrollBoronganService::class)->deleteBatch($batch);
+        $this->broadcastPayrollStructure($period, 'batch_deleted');
         $this->dispatch('toast', message: 'Batch borongan berhasil dihapus.', type: 'info');
     }
 
@@ -761,6 +821,7 @@ class PayrollWorkspace extends Component
         abort_unless(Auth::user()?->isOwner(), 403);
         $period = $this->loadPeriod();
         app(PayrollCalculationService::class)->recalculatePeriod($period);
+        $this->broadcastPayrollStructure($period, 'recalculated');
         $this->dispatch('toast', message: 'Seluruh kalkulasi Payroll berhasil dihitung ulang.', type: 'success');
     }
 
@@ -858,6 +919,26 @@ class PayrollWorkspace extends Component
     {
         return PayrollPeriod::with(['operationalYear', 'monthlyWorkspace'])
             ->findOrFail($this->periodId);
+    }
+
+    private function broadcastPayrollStructure(PayrollPeriod $period, string $action): void
+    {
+        rescue(function () use ($period, $action): void {
+            broadcast(new PayrollPeriodUpdated(
+                periodId: $period->id,
+                tab: $this->activeTab,
+                action: $action,
+                appliedChanges: [],
+                versions: [],
+                editor: PayrollPeriodUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
+    }
+
+    private function payrollVersionCacheKey(int $periodId, string $collabKey): string
+    {
+        return 'payroll_collab_ver:' . $periodId . ':' . sha1($collabKey);
     }
 
     private function parseDecimalOrNull(mixed $val): ?float

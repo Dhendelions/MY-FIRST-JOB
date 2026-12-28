@@ -2,10 +2,12 @@
 
 namespace App\Livewire;
 
+use App\Events\MealAllowanceUpdated;
 use App\Models\MealAllowanceEntry;
 use App\Models\MealAllowanceTable;
 use App\Models\MonthlyWorkspace;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Locked;
@@ -24,6 +26,7 @@ class MealAllowanceWorkspace extends Component
     public array $rows = [];
     public bool $isLocked = false;
     public float $total = 0;
+    public array $cellVersions = [];
 
     private ?MonthlyWorkspace $workspaceRecord = null;
 
@@ -71,6 +74,13 @@ class MealAllowanceWorkspace extends Component
                 'rows' => $rows,
                 'total' => (float) $entries->sum(fn (MealAllowanceEntry $entry) => (float) ($entry->price ?? 0)),
             ];
+
+            foreach ($rows as $idx => $r) {
+                foreach (['purchase_date', 'item_name', 'quantity_kg', 'price'] as $f) {
+                    $verKey = "{$table->id}:{$idx}:{$f}";
+                    $this->cellVersions[$verKey] = (int) Cache::get($this->versionCacheKey($workspace->id, $table->id, $idx, $f), 0);
+                }
+            }
         }
 
         $this->rows = $this->tables[0]['rows'];
@@ -98,10 +108,27 @@ class MealAllowanceWorkspace extends Component
         });
 
         $this->loadRows();
+        $newTableId = (int) ($this->tables[array_key_last($this->tables)]['id'] ?? $tableId);
+        rescue(function () use ($workspace, $newTableId): void {
+            broadcast(new MealAllowanceUpdated(
+                workspaceId: $workspace->id,
+                tableId: $newTableId,
+                action: 'row_added',
+                index: null,
+                field: null,
+                coord: null,
+                value: '',
+                displayValue: '',
+                tableTotal: (float) ($this->tables[array_key_last($this->tables)]['total'] ?? 0),
+                version: 1,
+                editor: MealAllowanceUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
         $this->dispatch('toast', message: 'Tabel Uang Makan baru ditambahkan.', type: 'success');
     }
 
-    public function saveCell(int $index, string $field, string $value, ?int $tableId = null): bool
+    public function saveCell(int $index, string $field, string $value, ?int $tableId = null, ?int $expectedVersion = null): bool
     {
         abort_unless($index >= 0, 404);
         abort_unless(in_array($field, ['purchase_date', 'item_name', 'quantity_kg', 'price'], true), 404);
@@ -119,6 +146,16 @@ class MealAllowanceWorkspace extends Component
         abort_unless($index < $table->row_count, 404);
         $tableIndex = collect($this->tables)->search(fn (array $item) => (int) $item['id'] === $table->id);
         abort_if($tableIndex === false, 404);
+
+        $cacheKey = $this->versionCacheKey($workspace->id, $table->id, $index, $field);
+        $verKey = "{$table->id}:{$index}:{$field}";
+        $currentVersion = (int) Cache::get($cacheKey, 0);
+        if ($expectedVersion !== null && $expectedVersion !== $currentVersion) {
+            $this->loadRows();
+            $this->dispatch('meal-allowance-conflict', tableId: $table->id, index: $index, field: $field, currentVersion: $currentVersion);
+            $this->dispatch('toast', message: 'Konflik edit: sel ini baru saja diperbarui pengguna lain. Data terbaru telah dimuat.', type: 'warning');
+            return false;
+        }
 
         $value = trim($value);
         $entry = MealAllowanceEntry::firstOrNew([
@@ -172,20 +209,54 @@ class MealAllowanceWorkspace extends Component
             $entry->save();
         }
 
-        $this->tables[$tableIndex]['rows'][$index][$field] = match ($field) {
+        $savedVal = match ($field) {
             'purchase_date' => (string) ($entry->purchase_date ?? ''),
             'item_name' => (string) ($entry->item_name ?? ''),
             'quantity_kg' => (string) ($entry->quantity_kg ?? ''),
             'price' => (string) ($entry->price ?? ''),
         };
+        $this->tables[$tableIndex]['rows'][$index][$field] = $savedVal;
         $this->tables[$tableIndex]['total'] = (float) MealAllowanceEntry::where('meal_allowance_table_id', $table->id)->sum('price');
         if ($tableIndex === 0) {
             $this->rows = $this->tables[$tableIndex]['rows'];
             $this->total = $this->tables[$tableIndex]['total'];
         }
+
+        $nextVersion = $currentVersion + 1;
+        Cache::put($cacheKey, $nextVersion, now()->addDays(7));
+        $this->cellVersions[$verKey] = $nextVersion;
+
+        $displayVal = $field === 'price' && $savedVal !== ''
+            ? 'Rp ' . number_format((float) $savedVal, 0, ',', '.')
+            : $savedVal;
+        $colLetters = ['purchase_date' => 'A', 'item_name' => 'B', 'quantity_kg' => 'C', 'price' => 'D'];
+        $coord = ($colLetters[$field] ?? 'A') . ($index + 2);
+
+        rescue(function () use ($workspace, $table, $index, $field, $coord, $savedVal, $displayVal, $tableIndex, $nextVersion): void {
+            broadcast(new MealAllowanceUpdated(
+                workspaceId: $workspace->id,
+                tableId: $table->id,
+                action: 'cell_saved',
+                index: $index,
+                field: $field,
+                coord: $coord,
+                value: $savedVal,
+                displayValue: $displayVal,
+                tableTotal: (float) $this->tables[$tableIndex]['total'],
+                version: $nextVersion,
+                editor: MealAllowanceUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
+
         $this->resetValidation();
         $this->dispatch('toast', message: 'Data Uang Makan tersimpan.', type: 'success');
         return true;
+    }
+
+    private function versionCacheKey(int $workspaceId, int $tableId, int $index, string $field): string
+    {
+        return "meal_allowance_ver:{$workspaceId}:{$tableId}:{$index}:{$field}";
     }
 
     private function normalizePrice(string $value): string

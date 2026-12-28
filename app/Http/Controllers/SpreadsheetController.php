@@ -6,6 +6,8 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use App\Events\AnalisaCellSaved;
+use App\Events\AnalisaStructureUpdated;
 use App\Models\SpreadsheetSheet;
 use App\Models\SpreadsheetColumn;
 use App\Models\SpreadsheetRow;
@@ -165,6 +167,16 @@ class SpreadsheetController extends Controller
 
         app(\App\Services\SpreadsheetWorkbookCalculator::class)->recalculate($sheet->group);
 
+        rescue(function () use ($sheet, $importedRows): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $sheet->id,
+                action: 'csv_imported',
+                detail: "Mengimpor {$importedRows} baris CSV",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
+
         return back()->with('success', "Berhasil mengimpor {$importedRows} baris data dari CSV ke lembar kerja.");
     }
 
@@ -296,6 +308,24 @@ class SpreadsheetController extends Controller
             }
         }
 
+        $savedCoord = $column->letter . $row->sort_order;
+        $savedAt = now()->format('H:i:s');
+        rescue(function () use ($row, $column, $savedCoord, $cell, $changedCells, $savedAt): void {
+            broadcast(new AnalisaCellSaved(
+                sheetId: (int) $row->sheet_id,
+                coord: $savedCoord,
+                rowId: (int) $row->id,
+                colId: (int) $column->id,
+                val: (string) ($cell->value ?? ''),
+                formula: (string) ($cell->formula ?? ''),
+                display: (string) ($cell->value ?? ''),
+                version: (int) ($cell->version ?? 1),
+                changedCells: $changedCells,
+                editor: AnalisaCellSaved::editorFromUser(Auth::user()),
+                savedAt: $savedAt,
+            ))->toOthers();
+        }, report: false);
+
         return response()->json([
             'status' => 'success',
             'message' => 'Sel berhasil disimpan',
@@ -323,6 +353,16 @@ class SpreadsheetController extends Controller
             'width' => 160,
             'sort_order' => $maxOrder + 1,
         ]);
+
+        rescue(function () use ($sheet, $nextLetter): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $sheet->id,
+                action: 'column_added',
+                detail: "Kolom {$nextLetter} ditambahkan",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
 
         if ($request->wantsJson()) {
             return response()->json(['status' => 'success', 'column' => $column]);
@@ -352,8 +392,19 @@ class SpreadsheetController extends Controller
             return back()->with('error', "Kolom {$column->letter} memiliki {$populatedCount} sel berisi data. Konfirmasi penghapusan diperlukan.");
         }
 
+        $sheetId = (int) $column->sheet_id;
         $letter = $column->letter;
         $column->delete();
+
+        rescue(function () use ($sheetId, $letter): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $sheetId,
+                action: 'column_deleted',
+                detail: "Kolom {$letter} dihapus",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
 
         if ($request->wantsJson()) {
             return response()->json(['status' => 'success', 'deleted_letter' => $letter]);
@@ -376,6 +427,16 @@ class SpreadsheetController extends Controller
 
         $column->update(array_filter($validated, fn($val) => $val !== null));
 
+        rescue(function () use ($column): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: (int) $column->sheet_id,
+                action: 'column_updated',
+                detail: "Kolom {$column->letter} diperbarui",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
+
         if ($request->wantsJson()) {
             return response()->json(['status' => 'success', 'column' => $column]);
         }
@@ -396,6 +457,16 @@ class SpreadsheetController extends Controller
             'sort_order' => $maxOrder + 1,
         ]);
 
+        rescue(function () use ($sheet, $row): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $sheet->id,
+                action: 'row_added',
+                detail: "Baris {$row->sort_order} ditambahkan",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
+
         if ($request->wantsJson()) {
             return response()->json(['status' => 'success', 'row' => $row]);
         }
@@ -410,8 +481,19 @@ class SpreadsheetController extends Controller
     {
         $this->authorizeSheetModification($row->sheet);
 
+        $sheetId = (int) $row->sheet_id;
         $rowOrder = $row->sort_order;
         $row->delete();
+
+        rescue(function () use ($sheetId, $rowOrder): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $sheetId,
+                action: 'row_deleted',
+                detail: "Baris {$rowOrder} dihapus",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
 
         if ($request->wantsJson()) {
             return response()->json(['status' => 'success']);

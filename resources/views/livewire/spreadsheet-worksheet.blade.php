@@ -55,6 +55,29 @@
             box-shadow: inset 0 0 0 2px #0284c7 !important;
             background-color: #ffffff !important;
         }
+        .grid-cell-td.is-remote-editing {
+            box-shadow: inset 0 0 0 2px #7c3aed !important;
+            background-color: rgba(245, 243, 255, 0.55) !important;
+        }
+        .grid-cell-td.is-remote-editing::after {
+            content: attr(data-remote-editor);
+            position: absolute;
+            top: 0;
+            right: 2px;
+            font-size: 9px;
+            line-height: 12px;
+            font-weight: 700;
+            color: #ffffff;
+            background-color: #7c3aed;
+            padding: 0 4px;
+            border-bottom-left-radius: 4px;
+            pointer-events: none;
+            max-width: 90px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            z-index: 12;
+        }
         .grid-cell-td.is-search-match {
             background-color: rgba(254, 240, 138, 0.6) !important;
         }
@@ -148,6 +171,28 @@
                 <span>Backup Spreadsheet</span>
             </button>
         @endif
+
+        <!-- Real-Time Collaboration Status & Typing Indicator -->
+        <div x-show="remoteTypingSummary" x-cloak class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-medium shrink-0 max-w-[220px] truncate">
+            <span class="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse shrink-0"></span>
+            <span class="truncate" x-text="remoteTypingSummary"></span>
+        </div>
+
+        <div class="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] font-medium border shrink-0"
+             :class="{
+                'bg-sky-50 text-sky-700 border-sky-200/80': realtimeState === 'connected',
+                'bg-amber-50 text-amber-700 border-amber-200': realtimeState === 'connecting' || realtimeState === 'reconnecting',
+                'bg-slate-50 text-slate-500 border-slate-200': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
+             }"
+             :title="onlineMembers.length ? ('Online: ' + onlineMembers.map(m => m.name).join(', ')) : 'Status koneksi real-time'">
+            <span class="w-1.5 h-1.5 rounded-full shrink-0"
+                  :class="{
+                    'bg-sky-500': realtimeState === 'connected',
+                    'bg-amber-500 animate-pulse': realtimeState === 'connecting' || realtimeState === 'reconnecting',
+                    'bg-slate-400': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
+                  }"></span>
+            <span x-text="onlineMembers.length > 0 ? (onlineMembers.length + ' Online') : (realtimeState === 'connected' ? 'Live' : 'Offline')"></span>
+        </div>
 
         <!-- Auto-save Status Badge (Memproses... -> Tersimpan) -->
         <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border shrink-0 transition-colors"

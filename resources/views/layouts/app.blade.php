@@ -1766,6 +1766,30 @@
         </div>
     </div>
 
+    @auth
+        @php
+            $reverbConfig = [
+                'key' => (string) config('reverb.apps.apps.0.key', env('REVERB_APP_KEY', '')),
+                'host' => (string) config('reverb.apps.apps.0.options.host', env('REVERB_HOST', 'localhost')),
+                'port' => (int) config('reverb.apps.apps.0.options.port', env('REVERB_PORT', 8080)),
+                'scheme' => (string) config('reverb.apps.apps.0.options.scheme', env('REVERB_SCHEME', 'http')),
+                'authEndpoint' => url('/broadcasting/auth'),
+                'user' => [
+                    'id' => Auth::id(),
+                    'name' => Auth::user()?->name ?? 'Rekan Tim',
+                    'role' => Auth::user()?->role ?? 'admin',
+                    'display_role' => Auth::user()?->display_role ?? 'Admin',
+                ],
+            ];
+        @endphp
+        <script>
+            window.__REVERB_CONFIG__ = @json($reverbConfig);
+        </script>
+        <script src="{{ asset('js/vendor/pusher.min.js') }}?v={{ filemtime(public_path('js/vendor/pusher.min.js')) }}"></script>
+        <script src="{{ asset('js/vendor/echo.iife.js') }}?v={{ filemtime(public_path('js/vendor/echo.iife.js')) }}"></script>
+        <script src="{{ asset('js/realtime-collab.js') }}?v={{ filemtime(public_path('js/realtime-collab.js')) }}"></script>
+    @endauth
+
     @livewireScripts
     <script src="{{ asset('js/spreadsheet-worksheet.js') }}?v={{ filemtime(public_path('js/spreadsheet-worksheet.js')) }}"></script>
 </body>

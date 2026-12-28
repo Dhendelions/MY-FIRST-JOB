@@ -5,24 +5,132 @@
         5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
         9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
     ];
-    $selectedMonth = $selectedMonth ?? null;
-    $activeMonthText = $selectedMonth ? ($monthOptions[$selectedMonth] ?? 'Bulan ' . $selectedMonth) : 'Semua Bulan';
-    $scopeLabel = $selectedMonth
-        ? ($monthOptions[$selectedMonth] ?? 'Bulan ' . $selectedMonth) . ' ' . ($selectedYear?->year ?? '')
-        : 'Setahun Penuh ' . ($selectedYear?->year ?? '');
+    $appliedFilters = $appliedFilters ?? [
+        'month' => $selectedMonth ?? null,
+        'month_from' => null,
+        'month_to' => null,
+        'date_from' => null,
+        'date_to' => null,
+        'commodity' => null,
+        'product' => null,
+        'period_mode' => ($selectedMonth ?? null) ? 'single_month' : 'all',
+    ];
+    $filterOptions = $filterOptions ?? ['commodities' => [], 'products' => []];
+    $selectedMonth = $appliedFilters['month'] ?? null;
+    $monthFrom = $appliedFilters['month_from'] ?? null;
+    $monthTo = $appliedFilters['month_to'] ?? null;
+    $dateFrom = $appliedFilters['date_from'] ?? null;
+    $dateTo = $appliedFilters['date_to'] ?? null;
+    $selectedCommodity = $appliedFilters['commodity'] ?? null;
+    $selectedProduct = $appliedFilters['product'] ?? null;
+    $periodMode = $appliedFilters['period_mode'] ?? 'all';
+
+    $activeMonthText = match ($periodMode) {
+        'single_month' => $monthOptions[$selectedMonth] ?? ('Bulan ' . $selectedMonth),
+        'month_range' => ($monthOptions[$monthFrom] ?? $monthFrom) . ' – ' . ($monthOptions[$monthTo] ?? $monthTo),
+        'date_range' => ($dateFrom ?: 'Awal') . ' s/d ' . ($dateTo ?: 'Akhir'),
+        default => 'Semua Bulan',
+    };
+
+    $scopeLabel = match ($periodMode) {
+        'single_month' => ($monthOptions[$selectedMonth] ?? ('Bulan ' . $selectedMonth)) . ' ' . ($selectedYear?->year ?? ''),
+        'month_range' => $activeMonthText . ' ' . ($selectedYear?->year ?? ''),
+        'date_range' => 'Rentang ' . $activeMonthText,
+        default => 'Setahun Penuh ' . ($selectedYear?->year ?? ''),
+    };
+
+    $hasExtraFilters = ($selectedMonth !== null || $monthFrom !== null || $monthTo !== null || $dateFrom !== null || $dateTo !== null || $selectedCommodity !== null || $selectedProduct !== null);
+    $commodityLabelMap = collect($filterOptions['commodities'] ?? [])->pluck('label', 'key')->all();
+    $productLabelMap = collect($filterOptions['products'] ?? [])->pluck('label', 'key')->all();
+
+    $activeCommodityText = $selectedCommodity ? ($commodityLabelMap[$selectedCommodity] ?? $selectedCommodity) : null;
+    $activeProductText = $selectedProduct ? ($productLabelMap[$selectedProduct] ?? $selectedProduct) : null;
+
+    // Formatting helpers strictly distinguishing Unavailable (Belum tersedia / —) vs recorded 0
+    $fmtRp = function (mixed $val, bool $available = true): string {
+        if (!$available || $val === null) {
+            return 'Belum tersedia';
+        }
+        $n = (float) $val;
+        $abs = 'Rp ' . number_format(abs($n), 0, ',', '.');
+        return $n < -0.004 ? '-' . $abs : $abs;
+    };
+    $fmtRpCell = function (mixed $val, bool $available = true): string {
+        if (!$available || $val === null) {
+            return '—';
+        }
+        $n = (float) $val;
+        return ($n < -0.004 ? '-' : '') . number_format(abs($n), 0, ',', '.');
+    };
+    $fmtKg = function (mixed $val, bool $available = true, int $dec = 1): string {
+        if (!$available || $val === null) {
+            return 'Belum tersedia';
+        }
+        return number_format((float) $val, $dec, ',', '.') . ' Kg';
+    };
+    $fmtPct = function (mixed $val, bool $available = true, int $dec = 1): string {
+        if (!$available || $val === null) {
+            return '—';
+        }
+        return number_format((float) $val, $dec, ',', '.') . '%';
+    };
+    $fmtNum = function (mixed $val, bool $available = true): string {
+        if (!$available || $val === null) {
+            return 'Belum tersedia';
+        }
+        return number_format((float) $val, 0, ',', '.');
+    };
+
+    $persistedQuery = array_filter([
+        'year' => $selectedYear?->year,
+        'month' => $selectedMonth,
+        'month_from' => $monthFrom,
+        'month_to' => $monthTo,
+        'date_from' => $dateFrom,
+        'date_to' => $dateTo,
+        'commodity' => $selectedCommodity,
+        'product' => $selectedProduct,
+    ], fn ($v) => $v !== null && $v !== '');
 ?>
 
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6"
+     x-data="{
+        filterLoading: false,
+        periodPickerMode: '<?php echo e(in_array($periodMode, ['month_range', 'date_range'], true) ? $periodMode : 'month'); ?>',
+        filterError: '',
+        submitFilters(formEl) {
+            this.filterError = '';
+            const dFrom = formEl.querySelector('[name=date_from]')?.value;
+            const dTo = formEl.querySelector('[name=date_to]')?.value;
+            if (dFrom && dTo && dFrom > dTo) {
+                this.filterError = 'Tanggal mulai tidak boleh melebihi tanggal selesai.';
+                return false;
+            }
+            this.filterLoading = true;
+            formEl.submit();
+            return true;
+        }
+     }">
 
     <!-- 1. Header -->
-    <div class="space-y-1">
-        <h1 class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">Analitik Perusahaan</h1>
-        <p class="text-xs sm:text-sm text-slate-500">
-            Ringkasan performa keuangan konsolidasi, produksi Analisa, penggajian Payroll, pengeluaran Uang Makan, dan komparasi tahunan.
-        </p>
+    <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div class="space-y-1">
+            <h1 class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">Analitik Perusahaan</h1>
+            <p class="text-xs sm:text-sm text-slate-500">
+                Pusat laporan terpadu hasil akhir Analisa (Produksi, Biaya, Margin, Rank/Keuangan) dan Payroll (Absensi, Borongan, Gaji, THR) — baca-saja tanpa menimpa data historis.
+            </p>
+        </div>
+
+        <div x-show="filterLoading" x-cloak class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#142B4A] text-white text-xs font-bold shadow-xs">
+            <svg class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+            </svg>
+            <span>Memuat laporan...</span>
+        </div>
     </div>
 
-    <!-- 2. Pill / Segmented Tab Navigation (6 Tabs) -->
+    <!-- 2. Pill / Segmented Tab Navigation (Preserved 6 Tabs) -->
     <div class="bg-white p-1.5 rounded-xl border border-slate-200/60 shadow-2xs overflow-x-auto">
         <nav class="flex items-center gap-1 min-w-max" aria-label="Navigasi Tab Analitik">
             <?php
@@ -31,37 +139,37 @@
                         'label' => '1. Ringkasan',
                         'activeClass' => 'bg-[#142B4A] text-white shadow-xs',
                         'idleClass' => 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80',
-                        'url' => route('company.analytics', array_filter(['tab' => 'overview', 'year' => $selectedYear?->year, 'month' => $selectedMonth])),
+                        'url' => route('company.analytics', array_merge(['tab' => 'overview'], $persistedQuery)),
                     ],
                     'financial' => [
                         'label' => '2. Analitik Keuangan',
                         'activeClass' => 'bg-[#142B4A] text-white shadow-xs',
                         'idleClass' => 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80',
-                        'url' => route('company.analytics', array_filter(['tab' => 'financial', 'year' => $selectedYear?->year, 'month' => $selectedMonth])),
+                        'url' => route('company.analytics', array_merge(['tab' => 'financial'], $persistedQuery)),
                     ],
                     'operational' => [
                         'label' => '3. Analitik Operasional',
                         'activeClass' => 'bg-[#142B4A] text-white shadow-xs',
                         'idleClass' => 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80',
-                        'url' => route('company.analytics', array_filter(['tab' => 'operational', 'year' => $selectedYear?->year, 'month' => $selectedMonth])),
+                        'url' => route('company.analytics', array_merge(['tab' => 'operational'], $persistedQuery)),
                     ],
                     'payroll' => [
                         'label' => '4. Analitik Payroll',
                         'activeClass' => 'bg-emerald-700 text-white shadow-xs',
                         'idleClass' => 'text-slate-600 hover:text-emerald-800 hover:bg-emerald-50/70',
-                        'url' => route('company.analytics', array_filter(['tab' => 'payroll', 'year' => $selectedYear?->year, 'month' => $selectedMonth])),
+                        'url' => route('company.analytics', array_merge(['tab' => 'payroll'], $persistedQuery)),
                     ],
                     'meal_allowance' => [
                         'label' => '5. Uang Makan',
                         'activeClass' => 'bg-amber-700 text-white shadow-xs',
                         'idleClass' => 'text-slate-600 hover:text-amber-800 hover:bg-amber-50/70',
-                        'url' => route('company.analytics', array_filter(['tab' => 'meal_allowance', 'year' => $selectedYear?->year, 'month' => $selectedMonth])),
+                        'url' => route('company.analytics', array_merge(['tab' => 'meal_allowance'], $persistedQuery)),
                     ],
                     'comparison' => [
                         'label' => '6. Komparasi Tahunan',
                         'activeClass' => 'bg-[#142B4A] text-white shadow-xs',
                         'idleClass' => 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80',
-                        'url' => route('company.analytics', ['tab' => 'comparison']),
+                        'url' => route('company.analytics', array_filter(['tab' => 'comparison', 'commodity' => $selectedCommodity, 'product' => $selectedProduct])),
                     ],
                 ];
             ?>
@@ -71,6 +179,7 @@
                     <?php continue; ?>
                 <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                 <a href="<?php echo e($tabMeta['url']); ?>"
+                   @click="filterLoading = true"
                    class="px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all <?php echo e($activeTab === $tabKey ? $tabMeta['activeClass'] : $tabMeta['idleClass']); ?>">
                     <?php echo e($tabMeta['label']); ?>
 
@@ -79,15 +188,22 @@
         </nav>
     </div>
 
-    <!-- 3. Unified Filter Bar (Tahun & Bulan) -->
+    <!-- 3. Global Reactive Filters (Tahun, Bulan / Rentang Tanggal, Komoditas, Produk) -->
     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab !== 'comparison'): ?>
-        <div class="bg-white p-4 rounded-xl border border-slate-200/60 shadow-2xs space-y-3">
+        <form method="GET"
+              action="<?php echo e(route('company.analytics')); ?>"
+              @submit.prevent="submitFilters($el)"
+              class="bg-white p-4 rounded-xl border border-slate-200/60 shadow-2xs space-y-3">
+            <input type="hidden" name="tab" value="<?php echo e($activeTab); ?>">
+
+            <!-- Top Row: Years + Status & Quick Active Badges -->
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
                     <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">Tahun Operasional</span>
                     <div class="flex items-center gap-1.5 flex-wrap">
                         <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $allYears; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $y): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                            <a href="<?php echo e(route('company.analytics', array_filter(['tab' => $activeTab, 'year' => $y->year, 'month' => $selectedMonth]))); ?>"
+                            <a href="<?php echo e(route('company.analytics', array_filter(array_merge($persistedQuery, ['tab' => $activeTab, 'year' => $y->year])))); ?>"
+                               @click="filterLoading = true"
                                class="px-3 py-1.5 rounded-lg font-bold text-xs tabular-nums transition-all inline-flex items-center gap-1.5 <?php echo e(($selectedYear && $selectedYear->id === $y->id) ? 'bg-[#142B4A] text-white shadow-2xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'); ?>">
                                 <span><?php echo e($y->year); ?></span>
                                 <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($y->is_archived): ?>
@@ -107,11 +223,20 @@
                         <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold tabular-nums">
                             Aktif: <?php echo e($selectedYear->year); ?> • <?php echo e($activeMonthText); ?>
 
+                            <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeCommodityText): ?> • <?php echo e($activeCommodityText); ?> <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                            <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeProductText): ?> • <?php echo e($activeProductText); ?> <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                         </span>
                         <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($selectedMonth !== null): ?>
-                            <a href="<?php echo e(route('company.analytics', ['tab' => $activeTab, 'year' => $selectedYear->year])); ?>"
+                            <a href="<?php echo e(route('company.analytics', array_filter(['tab' => $activeTab, 'year' => $selectedYear->year, 'commodity' => $selectedCommodity, 'product' => $selectedProduct]))); ?>"
+                               @click="filterLoading = true"
                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 hover:text-slate-900 font-semibold transition-colors">
                                 Reset ke Semua Bulan
+                            </a>
+                        <?php elseif($hasExtraFilters): ?>
+                            <a href="<?php echo e(route('company.analytics', ['tab' => $activeTab, 'year' => $selectedYear->year])); ?>"
+                               @click="filterLoading = true"
+                               class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 hover:text-slate-900 font-semibold transition-colors">
+                                Reset Filter
                             </a>
                         <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                     </div>
@@ -119,103 +244,518 @@
             </div>
 
             <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($selectedYear): ?>
+                <input type="hidden" name="year" value="<?php echo e($selectedYear->year); ?>">
+
+                <!-- Month Strip -->
                 <div class="flex flex-wrap items-center gap-1.5 pt-3 border-t border-slate-100">
                     <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">Filter Bulan</span>
-                    <a href="<?php echo e(route('company.analytics', ['tab' => $activeTab, 'year' => $selectedYear->year])); ?>"
-                       class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all <?php echo e($selectedMonth === null ? 'bg-[#142B4A] text-white shadow-2xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'); ?>">
+                    <a href="<?php echo e(route('company.analytics', array_filter(['tab' => $activeTab, 'year' => $selectedYear->year, 'commodity' => $selectedCommodity, 'product' => $selectedProduct]))); ?>"
+                       @click="filterLoading = true"
+                       class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all <?php echo e($periodMode === 'all' ? 'bg-[#142B4A] text-white shadow-2xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'); ?>">
                         Semua Bulan
                     </a>
                     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $monthOptions; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $mNum => $mLabel): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                        <a href="<?php echo e(route('company.analytics', ['tab' => $activeTab, 'year' => $selectedYear->year, 'month' => $mNum])); ?>"
-                           class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all <?php echo e($selectedMonth === $mNum ? 'bg-[#142B4A] text-white shadow-2xs' : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200/70'); ?>">
+                        <a href="<?php echo e(route('company.analytics', array_filter(['tab' => $activeTab, 'year' => $selectedYear->year, 'month' => $mNum, 'commodity' => $selectedCommodity, 'product' => $selectedProduct]))); ?>"
+                           @click="filterLoading = true"
+                           class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all <?php echo e(($periodMode === 'single_month' && $selectedMonth === $mNum) ? 'bg-[#142B4A] text-white shadow-2xs' : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200/70'); ?>">
                             <?php echo e(substr($mLabel, 0, 3)); ?>
 
                         </a>
                     <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                 </div>
+
+                <!-- Dynamic Filters: Rentang Bulan/Tanggal, Komoditas, Produk -->
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 pt-3 border-t border-slate-100 items-end">
+                    <div class="lg:col-span-3 space-y-1">
+                        <label for="analytics-commodity" class="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Komoditas (Dinamis)
+                        </label>
+                        <select id="analytics-commodity"
+                                name="commodity"
+                                @change="submitFilters($el.form)"
+                                class="w-full rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-[#142B4A] focus:bg-white focus:outline-none">
+                            <option value="">Semua Komoditas (Konsolidasi)</option>
+                            <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = ($filterOptions['commodities'] ?? []); $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $comm): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                <option value="<?php echo e($comm['key']); ?>" <?php echo e($selectedCommodity === $comm['key'] ? 'selected' : ''); ?>>
+                                    <?php echo e($comm['label']); ?>
+
+                                </option>
+                            <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                        </select>
+                    </div>
+
+                    <div class="lg:col-span-3 space-y-1">
+                        <label for="analytics-product" class="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Produk (Dinamis)
+                        </label>
+                        <select id="analytics-product"
+                                name="product"
+                                @change="submitFilters($el.form)"
+                                class="w-full rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-[#142B4A] focus:bg-white focus:outline-none">
+                            <option value="">Semua Produk</option>
+                            <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = ($filterOptions['products'] ?? []); $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $prod): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                <option value="<?php echo e($prod['key']); ?>" <?php echo e($selectedProduct === $prod['key'] ? 'selected' : ''); ?>>
+                                    <?php echo e($prod['label']); ?> (<?php echo e($prod['category']); ?>)
+                                </option>
+                            <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                        </select>
+                    </div>
+
+                    <div class="lg:col-span-4 space-y-1">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Rentang Periode</span>
+                            <div class="flex items-center gap-1 text-[10px]">
+                                <button type="button" @click="periodPickerMode = 'month_range'" :class="periodPickerMode === 'month_range' ? 'text-[#142B4A] font-bold underline' : 'text-slate-400 hover:text-slate-700'">Rentang Bulan</button>
+                                <span class="text-slate-300">•</span>
+                                <button type="button" @click="periodPickerMode = 'date_range'" :class="periodPickerMode === 'date_range' ? 'text-[#142B4A] font-bold underline' : 'text-slate-400 hover:text-slate-700'">Rentang Tanggal</button>
+                            </div>
+                        </div>
+
+                        <div x-show="periodPickerMode !== 'date_range'" class="grid grid-cols-2 gap-2">
+                            <select name="month_from" class="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs text-slate-700 focus:border-[#142B4A] focus:outline-none">
+                                <option value="">Dari Bulan...</option>
+                                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $monthOptions; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $mNum => $mLabel): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                    <option value="<?php echo e($mNum); ?>" <?php echo e($monthFrom === $mNum ? 'selected' : ''); ?>><?php echo e($mLabel); ?></option>
+                                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                            </select>
+                            <select name="month_to" class="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs text-slate-700 focus:border-[#142B4A] focus:outline-none">
+                                <option value="">Sampai Bulan...</option>
+                                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $monthOptions; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $mNum => $mLabel): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                    <option value="<?php echo e($mNum); ?>" <?php echo e($monthTo === $mNum ? 'selected' : ''); ?>><?php echo e($mLabel); ?></option>
+                                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                            </select>
+                        </div>
+
+                        <div x-show="periodPickerMode === 'date_range'" x-cloak class="grid grid-cols-2 gap-2">
+                            <input type="date" name="date_from" value="<?php echo e($dateFrom); ?>"
+                                   class="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs text-slate-700 focus:border-[#142B4A] focus:outline-none">
+                            <input type="date" name="date_to" value="<?php echo e($dateTo); ?>"
+                                   class="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs text-slate-700 focus:border-[#142B4A] focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div class="lg:col-span-2 flex items-center gap-2">
+                        <button type="submit"
+                                class="w-full px-3 py-1.5 rounded-lg bg-[#142B4A] hover:bg-[#1B355A] text-white text-xs font-bold transition-colors cursor-pointer">
+                            Terapkan Filter
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Inline Validation / Error Banner -->
+                <div x-show="filterError" x-cloak class="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700 font-semibold flex items-center justify-between">
+                    <span x-text="filterError"></span>
+                    <button type="button" @click="filterError = ''" class="text-rose-500 hover:text-rose-800">✕</button>
+                </div>
             <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+        </form>
+    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+
+    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(!($overviewData['has_years'] ?? true) && $activeTab !== 'comparison'): ?>
+        <div class="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center space-y-2">
+            <h2 class="text-base font-bold text-slate-800">Belum Ada Tahun Operasional Terdaftar</h2>
+            <p class="text-xs text-slate-500">Tambahkan tahun operasional dari Dasbor Utama untuk mulai memantau Analitik Perusahaan.</p>
         </div>
     <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
-    <!-- TAB 1: RINGKASAN (OVERVIEW) -->
-    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'overview'): ?>
+    <!-- TAB 1: RINGKASAN TERPUSAT (8 SECTION EKSEKUTIF) -->
+    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'overview' && ($overviewData['has_years'] ?? false)): ?>
         <?php
-            $fin = $overviewData['financial_summary'];
-            $ops = $overviewData['operational_summary'];
+            $fin = $overviewData['financial_summary'] ?? [];
+            $ops = $overviewData['operational_summary'] ?? [];
+            $costSum = $overviewData['cost_summary'] ?? [];
+            $marginSum = $overviewData['margin_summary'] ?? [];
+            $attSum = $overviewData['attendance_summary'] ?? [];
+            $borSum = $overviewData['borongan_summary'] ?? [];
             $pay = $overviewData['payroll_overview'] ?? [];
+            $thrSum = $overviewData['thr_summary'] ?? [];
             $mealOv = $overviewData['meal_allowance_overview'] ?? [];
-            $monthly = $overviewData['monthly_breakdown'];
-            $hasData = collect($monthly)->contains('has_data', true);
+            $monthly = $overviewData['monthly_breakdown'] ?? [];
+            $yearlyTrends = $overviewData['yearly_trends'] ?? [];
+
+            $finHas = (bool) ($fin['has_data'] ?? false);
+            $opsHas = (bool) ($ops['has_data'] ?? false);
+            $costHas = (bool) ($costSum['has_data'] ?? false);
+            $marginHas = (bool) ($marginSum['has_data'] ?? false);
+            $attHas = (bool) ($attSum['has_data'] ?? false);
+            $borHas = (bool) ($borSum['has_data'] ?? false);
+            $payHas = (bool) ($pay['has_data'] ?? false);
+            $thrHas = (bool) ($thrSum['has_data'] ?? false);
+            $bankHas = (bool) ($fin['has_bank_data'] ?? false);
+
             $nettVal = (float) ($fin['total_nett'] ?? 0);
-            $nettFormatted = ($nettVal < -0.004 ? '-Rp ' : 'Rp ') . number_format(abs($nettVal), 0, ',', '.');
+            $maxMonthFinBar = max(1.0, (float) collect($monthly)->max(fn ($m) => max($m['financial']['omset'], $m['financial']['margin'], $m['financial']['cost'] + $m['financial']['payroll'])));
+            $maxMonthProdBar = max(1.0, (float) collect($monthly)->max(fn ($m) => max($m['operational']['rm_kg'], $m['operational']['finished_goods_kg'])));
         ?>
 
-        <!-- KPI Strip Utama (4 Kolom Responsif) -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs flex flex-col justify-between gap-2">
-                <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] text-slate-500 font-bold uppercase tracking-wider">Total Omzet (Revenue)</span>
-                    <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold font-mono">IDR</span>
+        <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(!($overviewData['has_data'] ?? false)): ?>
+            <div class="bg-amber-50/70 border border-amber-200/80 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded bg-amber-200/70 font-bold text-[10px] uppercase">Data Kosong</span>
+                    <span>Belum ada transaksi Analisa maupun Payroll yang terisi untuk <strong><?php echo e($scopeLabel); ?></strong><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeCommodityText): ?> • <?php echo e($activeCommodityText); ?><?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?> <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeProductText): ?> • <?php echo e($activeProductText); ?><?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>. Seluruh metrik ditandai <em>Belum tersedia</em> agar tidak tertukar dengan nilai 0.</span>
                 </div>
-                <div class="text-2xl font-black text-slate-900 font-mono tabular-nums">
-                    Rp <?php echo e(number_format($fin['total_omset'], 0, ',', '.')); ?>
+            </div>
+        <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
+        <!-- SECTION 4: FINANCIAL SUMMARY + SEPARATE BRI/BNI BANK BALANCES -->
+        <section class="space-y-3" aria-label="Financial Summary">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-extrabold uppercase tracking-wider text-slate-700">4. Ringkasan Keuangan (Financial Summary)</h2>
+                    <p class="text-xs text-slate-500">Konsolidasi Rank &amp; Payroll • Rumus Rank: <strong>Net Profit = Margin − Cost − Payroll</strong></p>
                 </div>
-                <p class="text-[11px] text-slate-500">
-                    Realisasi penjualan bruto dari Analisa/Rank
-                </p>
+                <div class="flex items-center gap-2">
+                    <a href="<?php echo e(route('company.analytics', array_merge(['tab' => 'financial'], $persistedQuery))); ?>" class="text-xs font-bold text-[#142B4A] hover:underline">Detail Keuangan →</a>
+                </div>
             </div>
 
-            <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs flex flex-col justify-between gap-2">
-                <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] text-slate-500 font-bold uppercase tracking-wider">Gross Margin</span>
-                    <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-bold font-mono tabular-nums">
-                        <?php echo e($fin['margin_pct']); ?>%
-                    </span>
-                </div>
-                <div class="text-2xl font-black text-emerald-700 font-mono tabular-nums">
-                    Rp <?php echo e(number_format($fin['total_margin'], 0, ',', '.')); ?>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5 items-stretch">
+                <div class="bg-white p-4 rounded-xl border border-slate-200/60 shadow-2xs flex flex-col justify-between gap-1.5">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Omzet (Revenue)</span>
+                    <div class="text-lg font-black <?php echo e($finHas ? 'text-slate-900' : 'text-slate-400'); ?> font-mono tabular-nums">
+                        <?php echo e($fmtRp($fin['total_omset'] ?? 0, $finHas)); ?>
 
+                    </div>
+                    <p class="text-[11px] text-slate-400">Rank!C2 / Margin!T16</p>
                 </div>
-                <p class="text-[11px] text-slate-500">
-                    Omzet dikurangi beban bahan baku (RM)
-                </p>
+
+                <div class="bg-white p-4 rounded-xl border border-slate-200/60 shadow-2xs flex flex-col justify-between gap-1.5">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Margin</span>
+                        <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-mono tabular-nums font-bold"><?php echo e($fmtPct($fin['margin_pct'] ?? 0, $finHas)); ?></span>
+                    </div>
+                    <div class="text-lg font-black <?php echo e($finHas ? 'text-emerald-700' : 'text-slate-400'); ?> font-mono tabular-nums">
+                        <?php echo e($fmtRp($fin['total_margin'] ?? 0, $finHas)); ?>
+
+                    </div>
+                    <p class="text-[11px] text-slate-400">Gross Margin (Rank!C4)</p>
+                </div>
+
+                <div class="bg-white p-4 rounded-xl border border-slate-200/60 shadow-2xs flex flex-col justify-between gap-1.5">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Cost</span>
+                    <div class="text-lg font-black <?php echo e($finHas ? 'text-amber-700' : 'text-slate-400'); ?> font-mono tabular-nums">
+                        <?php echo e($fmtRp($fin['total_cost'] ?? 0, $finHas)); ?>
+
+                    </div>
+                    <p class="text-[11px] text-slate-400">Cost!X22 (Non-Gaji)</p>
+                </div>
+
+                <div class="bg-white p-4 rounded-xl border border-slate-200/60 shadow-2xs flex flex-col justify-between gap-1.5">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Total Payroll</span>
+                    <div class="text-lg font-black <?php echo e(($finHas || $payHas) ? 'text-emerald-800' : 'text-slate-400'); ?> font-mono tabular-nums">
+                        <?php echo e($fmtRp($fin['total_payroll'] ?? 0, $finHas || $payHas)); ?>
+
+                    </div>
+                    <p class="text-[11px] text-slate-400">Terbayar: <?php echo e($fmtRp($fin['total_payroll_paid'] ?? 0, $finHas || $payHas)); ?></p>
+                </div>
+
+                <div class="bg-white p-4 rounded-xl border border-slate-200/60 shadow-2xs flex flex-col justify-between gap-1.5"
+                     title="Rumus Rank: Net Profit = Total Margin − Total Cost − Total Payroll (terpisah dari saldo BRI/BNI).">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Net Profit (Laba)</span>
+                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-mono tabular-nums font-bold"><?php echo e($fmtPct($fin['net_profit_margin_pct'] ?? 0, $finHas)); ?></span>
+                    </div>
+                    <div class="text-lg font-black <?php echo e($finHas ? ($nettVal < 0 ? 'text-rose-700' : 'text-[#142B4A]') : 'text-slate-400'); ?> font-mono tabular-nums">
+                        <?php echo e($fmtRp($nettVal, $finHas)); ?>
+
+                    </div>
+                    <p class="text-[11px] text-slate-400">Margin − Cost − Payroll</p>
+                </div>
+
+                <!-- Separate Bank Card (BRI & BNI displayed distinctly from Profit!) -->
+                <div class="bg-slate-50/90 p-4 rounded-xl border border-slate-200/80 shadow-2xs flex flex-col justify-between gap-1.5">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Saldo Bank (BRI &amp; BNI)</span>
+                        <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500 text-[9px] font-bold uppercase">Terpisah</span>
+                    </div>
+                    <div class="text-base font-black <?php echo e($bankHas ? 'text-slate-900' : 'text-slate-400'); ?> font-mono tabular-nums">
+                        <?php echo e($fmtRp($fin['total_bank'] ?? 0, $bankHas)); ?>
+
+                    </div>
+                    <div class="text-[11px] text-slate-600 font-mono tabular-nums flex flex-wrap gap-x-2">
+                        <span>BRI: <?php echo e($bankHas ? number_format($fin['bank_bri'] ?? 0, 0, ',', '.') : '—'); ?></span>
+                        <span>•</span>
+                        <span>BNI: <?php echo e($bankHas ? number_format($fin['bank_bni'] ?? 0, 0, ',', '.') : '—'); ?></span>
+                    </div>
+                </div>
             </div>
+        </section>
 
-            <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs flex flex-col justify-between gap-2">
-                <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] text-slate-500 font-bold uppercase tracking-wider">Total Biaya Operasional</span>
-                    <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/80 text-[10px] font-bold font-mono">OPS</span>
+        <!-- SECTION 1 (PRODUCTION) & SECTION 2 (COST) -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+            <!-- 1. PRODUCTION SUMMARY -->
+            <section class="xl:col-span-7 bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+                <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900">1. Ringkasan Produksi (Analisa)</h2>
+                        <p class="text-xs text-slate-500">Raw Material, Fillet, Finished Goods, Side Products, Timbunan, Treat &amp; Rendemen</p>
+                    </div>
+                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($selectedYear): ?>
+                        <a href="<?php echo e(route('company.analytics', array_merge(['tab' => 'operational'], $persistedQuery))); ?>"
+                           class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#142B4A] text-xs font-bold whitespace-nowrap">
+                            Detail Produksi →
+                        </a>
+                    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                 </div>
-                <div class="text-2xl font-black text-amber-700 font-mono tabular-nums">
-                    Rp <?php echo e(number_format($fin['total_cost'], 0, ',', '.')); ?>
 
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 items-stretch">
+                    <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1">
+                        <span class="text-[10px] font-bold uppercase text-slate-500">Total Raw Material (RM)</span>
+                        <div class="text-base font-black <?php echo e($opsHas ? 'text-slate-900' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtKg($ops['total_rm_kg'] ?? 0, $opsHas)); ?></div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1">
+                        <span class="text-[10px] font-bold uppercase text-slate-500">Total Finished Goods</span>
+                        <div class="text-base font-black <?php echo e($opsHas ? 'text-[#142B4A]' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtKg($ops['total_finished_goods_kg'] ?? 0, $opsHas)); ?></div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1">
+                        <span class="text-[10px] font-bold uppercase text-slate-500">Total Fillet</span>
+                        <div class="text-base font-black <?php echo e($opsHas ? 'text-emerald-700' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtKg($ops['total_fillet_kg'] ?? 0, $opsHas)); ?></div>
+                        <p class="text-[10px] text-slate-400 font-mono">Rendemen Fillet: <?php echo e($fmtPct($ops['rendemen_fillet_pct'] ?? 0, $opsHas)); ?></p>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1">
+                        <span class="text-[10px] font-bold uppercase text-slate-500">Total Side Products</span>
+                        <div class="text-base font-black <?php echo e($opsHas ? 'text-slate-800' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtKg($ops['total_side_product_kg'] ?? 0, $opsHas)); ?></div>
+                        <p class="text-[10px] text-slate-400">Belly, Tetelan, Kulit</p>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1">
+                        <span class="text-[10px] font-bold uppercase text-slate-500">Timbunan</span>
+                        <div class="text-base font-black <?php echo e($opsHas ? 'text-slate-800' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtKg($ops['total_timbunan_kg'] ?? 0, $opsHas)); ?></div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1">
+                        <span class="text-[10px] font-bold uppercase text-slate-500">Treat (%)</span>
+                        <div class="text-base font-black <?php echo e(($opsHas && ($ops['treat_pct'] ?? 0) > 0) ? 'text-slate-800' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtPct($ops['treat_pct'] ?? 0, $opsHas && ($ops['treat_pct'] ?? 0) > 0)); ?></div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200/70 space-y-1 sm:col-span-2 lg:col-span-2">
+                        <span class="text-[10px] font-bold uppercase text-teal-800">Production Yield (Total Rendemen)</span>
+                        <div class="text-lg font-black <?php echo e($opsHas ? 'text-teal-700' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($opsHas ? $fmtPct($ops['total_rendemen_pct'] ?? 0, true, 2) : 'Belum tersedia'); ?></div>
+                        <p class="text-[10px] text-teal-700/80">Rasio output produksi terhadap input Raw Material</p>
+                    </div>
                 </div>
-                <p class="text-[11px] text-slate-500">
-                    Kemasan, kimia, listrik, es &amp; utilitas (non-gaji)
-                </p>
-            </div>
+            </section>
 
-            <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs flex flex-col justify-between gap-2"
-                 title="Laba Bersih Konsolidasi dihitung dari Gross Margin dikurangi Biaya Operasional Analisa, Beban Payroll Tercatat, dan Pengeluaran Uang Makan secara terpisah untuk mencegah double counting.">
-                <div class="flex items-center justify-between gap-2">
-                    <span class="text-[11px] text-slate-500 font-bold uppercase tracking-wider">Laba Bersih Konsolidasi</span>
-                    <span class="px-2 py-0.5 rounded-full <?php echo e($nettVal < 0 ? 'bg-slate-100 text-slate-700 border border-slate-200' : 'bg-teal-50 text-teal-700 border border-teal-200/80'); ?> text-[10px] font-bold font-mono tabular-nums">
-                        <?php echo e($fin['net_profit_margin_pct']); ?>%
-                    </span>
+            <!-- 2. COST SUMMARY -->
+            <section class="xl:col-span-5 bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+                <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-900">2. Ringkasan Biaya (Cost)</h2>
+                        <p class="text-xs text-slate-500">Total Production, Supporting Material, Operational, Utility &amp; Other</p>
+                    </div>
+                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($selectedYear && ($monthly[0]['links']['cost'] ?? null)): ?>
+                        <a href="<?php echo e($monthly[0]['links']['cost']); ?>"
+                           class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold whitespace-nowrap">
+                            Buka Cost →
+                        </a>
+                    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                 </div>
-                <div class="text-2xl font-black <?php echo e($nettVal < 0 ? 'text-slate-700' : 'text-[#142B4A]'); ?> font-mono tabular-nums">
-                    <?php echo e($nettFormatted); ?>
 
+                <div class="space-y-2.5 text-xs">
+                    <div class="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200/70 flex items-center justify-between">
+                        <span class="font-bold text-amber-900 uppercase text-[11px]">Total Production Cost</span>
+                        <span class="text-lg font-black <?php echo e($costHas ? 'text-amber-800' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtRp($costSum['total_production_cost'] ?? 0, $costHas)); ?></span>
+                    </div>
+
+                    <?php
+                        $costCategories = [
+                            ['label' => 'Supporting Material Cost (MC, PB, Kimia)', 'val' => $costSum['supporting_material_cost'] ?? 0],
+                            ['label' => 'Operational Cost (Transport, Ops, Perawatan)', 'val' => $costSum['operational_cost'] ?? 0],
+                            ['label' => 'Utility Cost (Listrik, Air, Es, Solar)', 'val' => $costSum['utility_cost'] ?? 0],
+                            ['label' => 'Other Expenses (Penitipan CS, Sewa, Lainnya)', 'val' => $costSum['other_expenses'] ?? 0],
+                        ];
+                        $costBase = max(1.0, (float) ($costSum['total_production_cost'] ?? 0));
+                    ?>
+                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $costCategories; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $cc): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                        <?php $ccPct = $costHas && $costBase > 0 ? min(100, round(((float) $cc['val'] / $costBase) * 100, 1)) : 0; ?>
+                        <div class="space-y-1">
+                            <div class="flex items-center justify-between">
+                                <span class="text-slate-600 font-medium"><?php echo e($cc['label']); ?></span>
+                                <span class="font-mono tabular-nums font-bold <?php echo e($costHas ? 'text-slate-800' : 'text-slate-400'); ?>"><?php echo e($fmtRp($cc['val'], $costHas)); ?></span>
+                            </div>
+                            <div class="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                <div class="h-full rounded-full bg-amber-600" style="width: <?php echo e($ccPct); ?>%"></div>
+                            </div>
+                        </div>
+                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                 </div>
-                <p class="text-[11px] text-slate-500 leading-snug">
-                    Gross Margin − Biaya Ops − Payroll − Uang Makan <span class="text-slate-400">(terpisah, anti-double counting)</span>
-                </p>
-            </div>
+            </section>
         </div>
 
+        <!-- SECTION 3: MARGIN SUMMARY + BREAKDOWN BY PRODUCT & COMMODITY -->
+        <section class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                <div>
+                    <h2 class="text-base font-bold text-slate-900">3. Ringkasan Margin &amp; Breakdown Produk / Komoditas</h2>
+                    <p class="text-xs text-slate-500">Sales Value, Raw Material Value, Total Margin, dan sebaran dinamis per produk &amp; komoditas</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
+                    <div><span class="font-sans text-slate-500">Sales:</span> <strong class="<?php echo e($marginHas ? 'text-slate-900' : 'text-slate-400'); ?>"><?php echo e($fmtRp($marginSum['total_sales_value'] ?? 0, $marginHas)); ?></strong></div>
+                    <div><span class="font-sans text-slate-500">RM Value:</span> <strong class="<?php echo e($marginHas ? 'text-slate-700' : 'text-slate-400'); ?>"><?php echo e($fmtRp($marginSum['total_raw_material_value'] ?? 0, $marginHas)); ?></strong></div>
+                    <div><span class="font-sans text-slate-500">Margin:</span> <strong class="<?php echo e($marginHas ? 'text-emerald-700' : 'text-slate-400'); ?>"><?php echo e($fmtRp($marginSum['total_margin'] ?? 0, $marginHas)); ?></strong> <span class="text-emerald-600">(<?php echo e($fmtPct($marginSum['margin_pct'] ?? 0, $marginHas)); ?>)</span></div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- Margin by Commodity -->
+                <div class="lg:col-span-5 rounded-xl border border-slate-200/70 overflow-hidden">
+                    <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-600">
+                        Breakdown per Komoditas
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs tabular-nums">
+                            <thead class="bg-slate-50/50 border-b border-slate-100 text-[10px] uppercase text-slate-500">
+                                <tr>
+                                    <th class="px-3 py-2">Komoditas</th>
+                                    <th class="px-3 py-2 text-right">Sales (Rp)</th>
+                                    <th class="px-3 py-2 text-right">Margin (Rp)</th>
+                                    <th class="px-3 py-2 text-right">%</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__empty_1 = true; $__currentLoopData = ($marginSum['by_commodity'] ?? []); $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $cb): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); $__empty_1 = false; ?>
+                                    <tr>
+                                        <td class="px-3 py-2.5 font-semibold text-slate-800"><?php echo e($cb['label']); ?></td>
+                                        <td class="px-3 py-2.5 text-right font-mono"><?php echo e(number_format($cb['sales_value'], 0, ',', '.')); ?></td>
+                                        <td class="px-3 py-2.5 text-right font-mono font-bold text-emerald-700"><?php echo e(number_format($cb['margin'], 0, ',', '.')); ?></td>
+                                        <td class="px-3 py-2.5 text-right font-mono text-slate-600"><?php echo e(number_format($cb['margin_pct'], 1, ',', '.')); ?>%</td>
+                                    </tr>
+                                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); if ($__empty_1): ?>
+                                    <tr>
+                                        <td colspan="4" class="px-3 py-5 text-center text-slate-400">Belum ada breakdown komoditas tercatat pada periode ini.</td>
+                                    </tr>
+                                <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Margin by Product -->
+                <div class="lg:col-span-7 rounded-xl border border-slate-200/70 overflow-hidden">
+                    <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-600">
+                        Breakdown per Produk / Ukuran
+                    </div>
+                    <div class="overflow-x-auto max-h-64">
+                        <table class="w-full text-left text-xs tabular-nums">
+                            <thead class="bg-slate-50/50 border-b border-slate-100 text-[10px] uppercase text-slate-500 sticky top-0">
+                                <tr>
+                                    <th class="px-3 py-2">Produk</th>
+                                    <th class="px-3 py-2">Kategori</th>
+                                    <th class="px-3 py-2 text-right">Volume (Kg)</th>
+                                    <th class="px-3 py-2 text-right">Sales Value (Rp)</th>
+                                    <th class="px-3 py-2 text-right">Share</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__empty_1 = true; $__currentLoopData = ($marginSum['by_product'] ?? []); $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $pb): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); $__empty_1 = false; ?>
+                                    <tr>
+                                        <td class="px-3 py-2 font-semibold text-slate-800"><?php echo e($pb['label']); ?></td>
+                                        <td class="px-3 py-2 text-[11px] text-slate-500"><?php echo e($pb['category']); ?></td>
+                                        <td class="px-3 py-2 text-right font-mono text-slate-700"><?php echo e($pb['kg'] > 0 ? number_format($pb['kg'], 1, ',', '.') : '—'); ?></td>
+                                        <td class="px-3 py-2 text-right font-mono font-bold text-slate-900"><?php echo e($pb['sales_value'] > 0 ? number_format($pb['sales_value'], 0, ',', '.') : '—'); ?></td>
+                                        <td class="px-3 py-2 text-right font-mono text-emerald-700"><?php echo e($pb['sales_value'] > 0 ? number_format($pb['sales_share_pct'], 1, ',', '.') . '%' : '—'); ?></td>
+                                    </tr>
+                                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); if ($__empty_1): ?>
+                                    <tr>
+                                        <td colspan="5" class="px-3 py-5 text-center text-slate-400">Belum ada produk dengan penjualan atau output tercatat pada periode ini.</td>
+                                    </tr>
+                                <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($user->isOwner() && !empty($pay)): ?>
-            <!-- Section Payroll (Consistent Corporate Emerald Styling) -->
+            <!-- SECTIONS 5, 6, 7, 8: ATTENDANCE, BORONGAN, PAYROLL, THR -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+                <!-- 5. ATTENDANCE SUMMARY -->
+                <section class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+                    <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-900">5. Ringkasan Absensi (Attendance)</h2>
+                            <p class="text-xs text-slate-500">Hadir, Absen, Bongkar/Muat &amp; Lembur dari lembar Absensi Payroll</p>
+                        </div>
+                        <a href="<?php echo e(route('company.analytics', array_merge(['tab' => 'payroll'], $persistedQuery))); ?>" class="text-xs font-bold text-emerald-700 hover:underline whitespace-nowrap">Detail SDM →</a>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div class="p-3.5 rounded-xl bg-emerald-50/40 border border-emerald-200/70 space-y-1">
+                            <span class="text-[10px] font-bold uppercase text-emerald-800">Total Hadir</span>
+                            <div class="text-lg font-black <?php echo e($attHas ? 'text-emerald-900' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtNum($attSum['total_attendance'] ?? 0, $attHas)); ?></div>
+                            <p class="text-[10px] text-slate-500">Hari efektif (<?php echo e($fmtPct($attSum['attendance_rate_pct'] ?? 0, $attHas)); ?>)</p>
+                        </div>
+                        <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1">
+                            <span class="text-[10px] font-bold uppercase text-slate-500">Total Absen</span>
+                            <div class="text-lg font-black <?php echo e($attHas ? 'text-slate-900' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtNum($attSum['total_absences'] ?? 0, $attHas)); ?></div>
+                            <p class="text-[10px] text-slate-400"><?php echo e($attSum['tracked_employees_count'] ?? 0); ?> karyawan</p>
+                        </div>
+                        <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1">
+                            <span class="text-[10px] font-bold uppercase text-slate-500">Bongkar &amp; Muat</span>
+                            <div class="text-lg font-black <?php echo e($attHas ? 'text-slate-900' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtNum($attSum['total_loading_unloading'] ?? 0, $attHas)); ?></div>
+                            <p class="text-[10px] text-slate-400">B: <?php echo e($attHas ? ($attSum['total_bongkar'] ?? 0) : '—'); ?> • M: <?php echo e($attHas ? ($attSum['total_muat'] ?? 0) : '—'); ?></p>
+                        </div>
+                        <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-1">
+                            <span class="text-[10px] font-bold uppercase text-slate-500">Total Lembur</span>
+                            <div class="text-lg font-black <?php echo e($attHas ? 'text-slate-900' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtNum($attSum['total_all_overtime'] ?? 0, $attHas)); ?></div>
+                            <p class="text-[10px] text-slate-400">L: <?php echo e($attHas ? ($attSum['total_lembur'] ?? 0) : '—'); ?> • OT: <?php echo e($attHas ? ($attSum['total_overtime'] ?? 0) : '—'); ?></p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 6. PIECEWORK (BORONGAN) SUMMARY -->
+                <section class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+                    <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-900">6. Ringkasan Borongan (Piecework)</h2>
+                            <p class="text-xs text-slate-500">Output (Kg), Output per Kelompok, Total Bayar &amp; Rata-rata Output</p>
+                        </div>
+                        <span class="text-[11px] font-mono text-slate-500"><?php echo e($borSum['batches_count'] ?? 0); ?> Batch</span>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="p-3 rounded-xl bg-emerald-50/40 border border-emerald-200/70 space-y-0.5">
+                            <span class="text-[10px] font-bold uppercase text-emerald-800">Total Output</span>
+                            <div class="text-base font-black <?php echo e($borHas ? 'text-emerald-900' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtKg($borSum['total_output_kg'] ?? 0, $borHas)); ?></div>
+                        </div>
+                        <div class="p-3 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-0.5">
+                            <span class="text-[10px] font-bold uppercase text-slate-500">Total Bayar (Upah)</span>
+                            <div class="text-base font-black <?php echo e($borHas ? 'text-slate-900' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtRp($borSum['total_payable_wage'] ?? 0, $borHas)); ?></div>
+                        </div>
+                        <div class="p-3 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-0.5">
+                            <span class="text-[10px] font-bold uppercase text-slate-500">Rata-rata / Kelompok</span>
+                            <div class="text-base font-black <?php echo e($borHas ? 'text-slate-900' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtKg($borSum['average_output_per_group'] ?? 0, $borHas)); ?></div>
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto rounded-lg border border-slate-200/70">
+                        <table class="w-full text-left text-xs tabular-nums">
+                            <thead class="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500">
+                                <tr>
+                                    <th class="px-3 py-2">Kelompok Pekerja</th>
+                                    <th class="px-3 py-2 text-right">Output (Kg)</th>
+                                    <th class="px-3 py-2 text-right">Total Bayar (Rp)</th>
+                                    <th class="px-3 py-2 text-right">Terbayar (Rp)</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__empty_1 = true; $__currentLoopData = ($borSum['worker_groups'] ?? []); $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $wg): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); $__empty_1 = false; ?>
+                                    <tr>
+                                        <td class="px-3 py-2 font-semibold text-slate-800"><?php echo e($wg['worker_name']); ?></td>
+                                        <td class="px-3 py-2 text-right font-mono"><?php echo e($wg['output_kg'] > 0 ? number_format($wg['output_kg'], 1, ',', '.') : '—'); ?></td>
+                                        <td class="px-3 py-2 text-right font-mono font-bold text-slate-800"><?php echo e($wg['payable_wage'] > 0 ? number_format($wg['payable_wage'], 0, ',', '.') : '—'); ?></td>
+                                        <td class="px-3 py-2 text-right font-mono text-emerald-700"><?php echo e($wg['paid_wage'] > 0 ? number_format($wg['paid_wage'], 0, ',', '.') : '—'); ?></td>
+                                    </tr>
+                                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); if ($__empty_1): ?>
+                                    <tr>
+                                        <td colspan="4" class="px-3 py-4 text-center text-slate-400">Belum ada catatan borongan pada periode ini.</td>
+                                    </tr>
+                                <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+
+            <!-- 7. PAYROLL SUMMARY + 8. THR SUMMARY -->
             <div class="bg-white p-6 rounded-xl border border-slate-200/60 shadow-2xs space-y-5">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                     <div class="flex items-center gap-3.5 min-w-0">
@@ -224,7 +764,7 @@
                         </div>
                         <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-2">
-                                <h3 class="text-base font-bold text-slate-900">Performa Penggajian &amp; SDM (Payroll) — <?php echo e($scopeLabel); ?></h3>
+                                <h3 class="text-base font-bold text-slate-900">7. Ringkasan Penggajian (Payroll) &amp; 8. THR — <?php echo e($scopeLabel); ?></h3>
                                 <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-[10px] font-bold uppercase">
                                     Modul Payroll
                                 </span>
@@ -232,28 +772,27 @@
                             <p class="text-xs text-slate-500 mt-0.5">Terpisah dari biaya operasional Analisa untuk mencegah penghitungan ganda</p>
                         </div>
                     </div>
-                    <a href="<?php echo e(route('company.analytics', array_filter(['tab' => 'payroll', 'year' => $selectedYear?->year, 'month' => $selectedMonth]))); ?>"
+                    <a href="<?php echo e(route('company.analytics', array_merge(['tab' => 'payroll'], $persistedQuery))); ?>"
                        class="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-all shadow-2xs shrink-0 self-start sm:self-center whitespace-nowrap">
                         Buka Analitik Payroll →
                     </a>
                 </div>
 
+                <!-- Row A: Existing 3 cards (keeps Total Biaya Payroll / Jumlah Karyawan / Status Penggajian test contract) -->
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
                     <div class="p-4 rounded-xl bg-emerald-50/40 border border-emerald-200/70 flex flex-col justify-between gap-2">
                         <div class="flex items-center justify-between text-[11px] font-bold uppercase text-emerald-800">
                             <span>Total Biaya Payroll</span>
                             <span class="px-2 py-0.5 rounded-full bg-white border border-emerald-200/80 text-[10px] font-mono">Tercatat</span>
                         </div>
-                        <div class="text-xl font-black text-emerald-900 font-mono tabular-nums">
-                            Rp <?php echo e(number_format($pay['total_payroll_cost'] ?? 0, 0, ',', '.')); ?>
+                        <div class="text-xl font-black <?php echo e($payHas ? 'text-emerald-900' : 'text-slate-400'); ?> font-mono tabular-nums">
+                            <?php echo e($fmtRp($pay['total_payroll_cost'] ?? 0, $payHas)); ?>
 
                         </div>
                         <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-600 tabular-nums">
-                            <span>Reguler: Rp <?php echo e(number_format($pay['regular_payroll_total'] ?? 0, 0, ',', '.')); ?></span>
+                            <span>Gaji Pokok: Rp <?php echo e(number_format($pay['total_base_salary'] ?? 0, 0, ',', '.')); ?></span>
                             <span>•</span>
-                            <span>Borongan: Rp <?php echo e(number_format($pay['borongan_total'] ?? 0, 0, ',', '.')); ?></span>
-                            <span>•</span>
-                            <span>THR: Rp <?php echo e(number_format($pay['thr_total'] ?? 0, 0, ',', '.')); ?></span>
+                            <span>Bonus: Rp <?php echo e(number_format($pay['total_bonuses'] ?? 0, 0, ',', '.')); ?></span>
                         </div>
                     </div>
 
@@ -266,7 +805,7 @@
                             <?php echo e(number_format($pay['employee_count'] ?? 0, 0, ',', '.')); ?> <span class="text-xs font-sans font-semibold text-slate-500">Karyawan Periode</span>
                         </div>
                         <div class="text-[11px] text-slate-600 tabular-nums">
-                            Master aktif terdaftar: <strong><?php echo e($pay['active_master_employees'] ?? 0); ?></strong> • Rata-rata kompensasi: <span class="font-mono">Rp <?php echo e(number_format($pay['average_compensation'] ?? 0, 0, ',', '.')); ?></span>
+                            Bongkar/Muat: <span class="font-mono">Rp <?php echo e(number_format($pay['total_loading_unloading_payments'] ?? 0, 0, ',', '.')); ?></span> • Lembur: <span class="font-mono">Rp <?php echo e(number_format($pay['total_overtime_payments'] ?? 0, 0, ',', '.')); ?></span> • Potongan: <span class="font-mono">Rp <?php echo e(number_format($pay['total_deductions'] ?? 0, 0, ',', '.')); ?></span>
                         </div>
                     </div>
 
@@ -278,7 +817,7 @@
                             </span>
                         </div>
                         <div class="text-sm font-bold text-slate-800 font-mono tabular-nums">
-                            Terbayar: <span class="text-emerald-700">Rp <?php echo e(number_format($pay['total_payroll_paid'] ?? 0, 0, ',', '.')); ?></span>
+                            Terbayar: <span class="text-emerald-700"><?php echo e($fmtRp($pay['total_payroll_paid'] ?? 0, $payHas)); ?></span>
                         </div>
                         <div class="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-100/80 text-emerald-800 border border-emerald-200 font-semibold">Paid: <?php echo e($pay['paid_records_count'] ?? 0); ?></span>
@@ -287,10 +826,30 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- 8. THR Summary Strip -->
+                <div class="pt-4 border-t border-slate-100 grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-0.5">
+                        <span class="text-[10px] font-bold uppercase text-slate-500">8. Kewajiban THR</span>
+                        <div class="text-base font-black <?php echo e($thrHas ? 'text-slate-900' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtRp($thrSum['total_thr_obligations'] ?? 0, $thrHas)); ?></div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200/70 space-y-0.5">
+                        <span class="text-[10px] font-bold uppercase text-slate-500">Karyawan Eligible THR</span>
+                        <div class="text-base font-black text-slate-900 font-mono tabular-nums"><?php echo e(number_format($thrSum['eligible_employees_count'] ?? 0, 0, ',', '.')); ?> <span class="text-xs font-sans font-normal text-slate-500">Orang</span></div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-emerald-50/40 border border-emerald-200/70 space-y-0.5">
+                        <span class="text-[10px] font-bold uppercase text-emerald-800">Total THR Terbayar</span>
+                        <div class="text-base font-black <?php echo e($thrHas ? 'text-emerald-700' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtRp($thrSum['total_thr_paid'] ?? 0, $thrHas)); ?></div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-amber-50/40 border border-amber-200/70 space-y-0.5">
+                        <span class="text-[10px] font-bold uppercase text-amber-800">Sisa / Outstanding THR</span>
+                        <div class="text-base font-black <?php echo e($thrHas ? 'text-amber-800' : 'text-slate-400'); ?> font-mono tabular-nums"><?php echo e($fmtRp($thrSum['outstanding_thr_payments'] ?? 0, $thrHas)); ?></div>
+                    </div>
+                </div>
             </div>
         <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
-        <!-- NEW: Ringkasan Uang Makan (Consistent Amber/Slate Identity) -->
+        <!-- Ringkasan Uang Makan (Preserved Separated Card) -->
         <div class="bg-white p-6 rounded-xl border border-slate-200/60 shadow-2xs space-y-5">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
                 <div class="flex items-center gap-3.5 min-w-0">
@@ -307,7 +866,7 @@
                         <p class="text-xs text-slate-500 mt-0.5">Tercatat terpisah dari biaya operasional Analisa &amp; gaji pokok untuk mencegah penghitungan ganda.</p>
                     </div>
                 </div>
-                <a href="<?php echo e(route('company.analytics', array_filter(['tab' => 'meal_allowance', 'year' => $selectedYear?->year, 'month' => $selectedMonth]))); ?>"
+                <a href="<?php echo e(route('company.analytics', array_merge(['tab' => 'meal_allowance'], $persistedQuery))); ?>"
                    class="px-3.5 py-2 rounded-lg bg-white border border-amber-300 text-amber-800 hover:bg-amber-50 text-xs font-bold transition-all shadow-2xs shrink-0 self-start sm:self-center whitespace-nowrap">
                     Buka Analitik Uang Makan →
                 </a>
@@ -360,64 +919,81 @@
                     </div>
                     <p class="text-[11px] text-slate-600 tabular-nums">
                         <?php echo e(number_format($mealOv['total_active_days'] ?? 0, 0, ',', '.')); ?> tanggal tercatat
-                        <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(($mealOv['total_quantity_kg'] ?? 0) > 0): ?>
-                            • <?php echo e(number_format($mealOv['total_quantity_kg'], 1, ',', '.')); ?> Kg/Unit
-                        <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                     </p>
                 </div>
             </div>
         </div>
 
-        
-        <div class="bg-white p-6 rounded-xl border border-slate-200/60 shadow-2xs space-y-5">
-            <div class="pb-4 border-b border-slate-100">
-                <h3 class="text-base font-bold text-slate-900">Indikator Produksi &amp; Rendemen (<?php echo e($scopeLabel); ?>)</h3>
-                <p class="text-xs text-slate-500 mt-0.5">Data agregasi operasional murni dari lembar kerja Analisa</p>
+        <!-- Historical Financial & Production Charts (Meaningful Jan-Dec / Multi-Year Comparison) -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900">Tren Keuangan Bulanan (<?php echo e($scopeLabel); ?>)</h3>
+                        <p class="text-xs text-slate-500">Omzet vs Gross Margin vs Biaya Operasional + Payroll (Jan–Des)</p>
+                    </div>
+                    <div class="flex items-center gap-3 text-[10px]">
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-[#142B4A] inline-block"></span> Omzet</span>
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block"></span> Margin</span>
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block"></span> Cost+Payroll</span>
+                    </div>
+                </div>
+                <div class="h-48 flex items-end gap-1.5 pt-4 border-b border-slate-200 px-1">
+                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $monthly; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $m): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                        <?php
+                            $hOmset = round(($m['financial']['omset'] / $maxMonthFinBar) * 100, 1);
+                            $hMargin = round((max(0, $m['financial']['margin']) / $maxMonthFinBar) * 100, 1);
+                            $hExp = round((($m['financial']['cost'] + $m['financial']['payroll']) / $maxMonthFinBar) * 100, 1);
+                        ?>
+                        <div class="flex-1 flex flex-col items-center gap-1 h-full justify-end" title="<?php echo e($m['name']); ?>: Omzet Rp <?php echo e(number_format($m['financial']['omset'], 0, ',', '.')); ?> | Margin Rp <?php echo e(number_format($m['financial']['margin'], 0, ',', '.')); ?> | Nett Rp <?php echo e(number_format($m['financial']['nett'], 0, ',', '.')); ?>">
+                            <div class="w-full flex items-end justify-center gap-0.5 h-40">
+                                <div class="w-2 rounded-t bg-[#142B4A]" style="height: <?php echo e($m['financial']['omset'] > 0 ? max(3, $hOmset) : 0); ?>%"></div>
+                                <div class="w-2 rounded-t bg-emerald-600" style="height: <?php echo e($m['financial']['margin'] > 0 ? max(3, $hMargin) : 0); ?>%"></div>
+                                <div class="w-2 rounded-t bg-amber-500" style="height: <?php echo e(($m['financial']['cost'] + $m['financial']['payroll']) > 0 ? max(3, $hExp) : 0); ?>%"></div>
+                            </div>
+                            <span class="text-[10px] font-mono text-slate-500"><?php echo e(substr($m['name'], 0, 3)); ?></span>
+                        </div>
+                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-                <div class="h-full p-4 rounded-xl bg-slate-50/80 border border-slate-200/70 flex flex-col justify-between gap-2">
-                    <span class="text-[11px] font-bold uppercase text-slate-500">Total Raw Material</span>
-                    <div class="text-xl font-black text-slate-800 font-mono tabular-nums">
-                        <?php echo e(number_format($ops['total_rm_kg'], 1, ',', '.')); ?> <span class="text-xs font-sans font-semibold text-slate-500">Kg</span>
+            <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900">Tren Produksi Bulanan (<?php echo e($scopeLabel); ?>)</h3>
+                        <p class="text-xs text-slate-500">Perbandingan volume Raw Material vs Finished Goods (Kg)</p>
                     </div>
-                    <p class="text-[11px] text-slate-500">Bahan baku ikan/udang masuk (satuan Kg)</p>
+                    <div class="flex items-center gap-3 text-[10px]">
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-slate-600 inline-block"></span> RM (Kg)</span>
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-teal-600 inline-block"></span> Finished Goods (Kg)</span>
+                    </div>
                 </div>
-
-                <div class="h-full p-4 rounded-xl bg-slate-50/80 border border-slate-200/70 flex flex-col justify-between gap-2">
-                    <span class="text-[11px] font-bold uppercase text-slate-500">Hasil Fillet</span>
-                    <div class="text-xl font-black text-slate-800 font-mono tabular-nums">
-                        <?php echo e(number_format($ops['total_fillet_kg'], 1, ',', '.')); ?> <span class="text-xs font-sans font-semibold text-slate-500">Kg</span>
-                    </div>
-                    <p class="text-[11px] text-slate-500 tabular-nums">Rendemen fillet: <strong><?php echo e($ops['rendemen_fillet_pct']); ?>%</strong> dari bahan baku</p>
-                </div>
-
-                <div class="h-full p-4 rounded-xl bg-slate-50/80 border border-slate-200/70 flex flex-col justify-between gap-2">
-                    <span class="text-[11px] font-bold uppercase text-slate-500">Finished Goods</span>
-                    <div class="text-xl font-black text-slate-800 font-mono tabular-nums">
-                        <?php echo e(number_format($ops['total_finished_goods_kg'], 1, ',', '.')); ?> <span class="text-xs font-sans font-semibold text-slate-500">Kg</span>
-                    </div>
-                    <p class="text-[11px] text-slate-500">Produk akhir siap edar/ekspor (satuan Kg)</p>
-                </div>
-
-                <div class="h-full p-4 rounded-xl bg-slate-50/80 border border-slate-200/70 flex flex-col justify-between gap-2">
-                    <span class="text-[11px] font-bold uppercase text-slate-500">Total Rendemen</span>
-                    <div class="text-xl font-black text-teal-700 font-mono tabular-nums">
-                        <?php echo e($ops['total_rendemen_pct']); ?><span class="text-xs font-sans font-semibold text-teal-600">%</span>
-                    </div>
-                    <p class="text-[11px] text-slate-500">Rasio total output produksi terhadap input RM</p>
+                <div class="h-48 flex items-end gap-1.5 pt-4 border-b border-slate-200 px-1">
+                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $monthly; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $m): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                        <?php
+                            $hRmKg = round(($m['operational']['rm_kg'] / $maxMonthProdBar) * 100, 1);
+                            $hFgKg = round(($m['operational']['finished_goods_kg'] / $maxMonthProdBar) * 100, 1);
+                        ?>
+                        <div class="flex-1 flex flex-col items-center gap-1 h-full justify-end" title="<?php echo e($m['name']); ?>: RM <?php echo e(number_format($m['operational']['rm_kg'], 1, ',', '.')); ?> Kg | FG <?php echo e(number_format($m['operational']['finished_goods_kg'], 1, ',', '.')); ?> Kg">
+                            <div class="w-full flex items-end justify-center gap-0.5 h-40">
+                                <div class="w-2.5 rounded-t bg-slate-600" style="height: <?php echo e($m['operational']['rm_kg'] > 0 ? max(3, $hRmKg) : 0); ?>%"></div>
+                                <div class="w-2.5 rounded-t bg-teal-600" style="height: <?php echo e($m['operational']['finished_goods_kg'] > 0 ? max(3, $hFgKg) : 0); ?>%"></div>
+                            </div>
+                            <span class="text-[10px] font-mono text-slate-500"><?php echo e(substr($m['name'], 0, 3)); ?></span>
+                        </div>
+                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                 </div>
             </div>
         </div>
 
-        <!-- Monthly Performance Table -->
+        <!-- Monthly Performance & MoM Table with Drill-Down Links -->
         <div class="bg-white rounded-xl border border-slate-200/60 shadow-2xs overflow-hidden">
             <div class="p-5 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
                 <div>
-                    <h3 class="text-base font-bold text-slate-900">Performa Bulanan (<?php echo e($scopeLabel); ?>)</h3>
-                    <p class="text-xs text-slate-500">Rincian omzet, bahan baku, biaya operasional, payroll, uang makan, dan laba bersih per bulan</p>
+                    <h3 class="text-base font-bold text-slate-900">Performa Bulanan &amp; MoM (<?php echo e($scopeLabel); ?>)</h3>
+                    <p class="text-xs text-slate-500">Rekap hasil akhir bulanan Analisa &amp; Payroll beserta tautan langsung ke lembar kerja sumber</p>
                 </div>
-                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(!$hasData): ?>
+                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(!($overviewData['has_data'] ?? false)): ?>
                     <span class="text-xs px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-medium">
                         Belum Ada Transaksi Tercatat
                     </span>
@@ -430,33 +1006,50 @@
                         <tr>
                             <th class="px-4 py-3.5">Bulan</th>
                             <th class="px-4 py-3.5 text-right">Omzet (Rp)</th>
-                            <th class="px-4 py-3.5 text-right">Bahan Baku / RM (Rp)</th>
-                            <th class="px-4 py-3.5 text-right">Gross Margin (Rp)</th>
-                            <th class="px-4 py-3.5 text-right">Biaya Ops (Rp)</th>
+                            <th class="px-4 py-3.5 text-right">Margin (Rp)</th>
+                            <th class="px-4 py-3.5 text-right">Cost (Rp)</th>
                             <th class="px-4 py-3.5 text-right text-emerald-700">Payroll (Rp)</th>
-                            <th class="px-4 py-3.5 text-right text-amber-700">Uang Makan (Rp)</th>
                             <th class="px-4 py-3.5 text-right">Laba Bersih (Rp)</th>
-                            <th class="px-4 py-3.5 text-center">Aksi</th>
+                            <th class="px-4 py-3.5 text-right">MoM Laba</th>
+                            <th class="px-4 py-3.5 text-right">RM / FG (Kg)</th>
+                            <th class="px-4 py-3.5 text-center">Sumber Detail</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100 font-mono tabular-nums">
                         <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $monthly; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $m): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                            <?php
+                                $mHas = (bool) ($m['has_data'] ?? false);
+                                $momNett = $m['mom']['nett_mom_pct'] ?? null;
+                            ?>
                             <tr class="hover:bg-slate-50/70 transition-colors">
                                 <td class="px-4 py-3.5 font-sans font-bold text-slate-800"><?php echo e($m['name']); ?></td>
-                                <td class="px-4 py-3.5 text-right text-slate-700"><?php echo e($m['financial']['omset'] > 0 ? number_format($m['financial']['omset'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3.5 text-right text-slate-600"><?php echo e($m['financial']['rm'] > 0 ? number_format($m['financial']['rm'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3.5 text-right font-bold text-emerald-700"><?php echo e($m['financial']['margin'] > 0 ? number_format($m['financial']['margin'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3.5 text-right text-amber-700"><?php echo e($m['financial']['cost'] > 0 ? number_format($m['financial']['cost'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3.5 text-right font-semibold text-emerald-700"><?php echo e($m['financial']['payroll'] > 0 ? number_format($m['financial']['payroll'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3.5 text-right font-semibold text-amber-700"><?php echo e(($m['financial']['meal_allowance'] ?? 0) > 0 ? number_format($m['financial']['meal_allowance'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3.5 text-right font-black <?php echo e($m['financial']['nett'] < 0 ? 'text-slate-700' : 'text-[#142B4A]'); ?>">
-                                    <?php echo e(($m['financial']['nett'] != 0) ? number_format($m['financial']['nett'], 0, ',', '.') : '-'); ?>
+                                <td class="px-4 py-3.5 text-right text-slate-700"><?php echo e($m['financial']['omset'] > 0 ? number_format($m['financial']['omset'], 0, ',', '.') : ($mHas ? '0' : '—')); ?></td>
+                                <td class="px-4 py-3.5 text-right font-bold text-emerald-700"><?php echo e($m['financial']['margin'] != 0 ? number_format($m['financial']['margin'], 0, ',', '.') : ($mHas ? '0' : '—')); ?></td>
+                                <td class="px-4 py-3.5 text-right text-amber-700"><?php echo e($m['financial']['cost'] > 0 ? number_format($m['financial']['cost'], 0, ',', '.') : ($mHas ? '0' : '—')); ?></td>
+                                <td class="px-4 py-3.5 text-right font-semibold text-emerald-700"><?php echo e($m['financial']['payroll'] > 0 ? number_format($m['financial']['payroll'], 0, ',', '.') : ($mHas ? '0' : '—')); ?></td>
+                                <td class="px-4 py-3.5 text-right font-black <?php echo e($m['financial']['nett'] < 0 ? 'text-rose-700' : 'text-[#142B4A]'); ?>">
+                                    <?php echo e($m['financial']['nett'] != 0 ? number_format($m['financial']['nett'], 0, ',', '.') : ($mHas ? '0' : '—')); ?>
+
+                                </td>
+                                <td class="px-4 py-3.5 text-right">
+                                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($momNett === null): ?>
+                                        <span class="text-slate-400">—</span>
+                                    <?php else: ?>
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold <?php echo e($momNett >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'); ?>">
+                                            <?php echo e($momNett >= 0 ? '+' : ''); ?><?php echo e(number_format($momNett, 1, ',', '.')); ?>%
+                                        </span>
+                                    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                                </td>
+                                <td class="px-4 py-3.5 text-right text-slate-600">
+                                    <?php echo e($m['operational']['rm_kg'] > 0 ? number_format($m['operational']['rm_kg'], 0, ',', '.') . ' / ' . number_format($m['operational']['finished_goods_kg'], 0, ',', '.') : '—'); ?>
 
                                 </td>
                                 <td class="px-4 py-3.5 text-center font-sans">
-                                    <a href="<?php echo e(route('group.workspace', $m['group_id'])); ?>" class="text-[#142B4A] hover:underline font-bold">
-                                        Buka Ruang Kerja
-                                    </a>
+                                    <div class="inline-flex items-center gap-1.5 text-[11px] font-bold">
+                                        <a href="<?php echo e($m['links']['analisa']); ?>" class="text-[#142B4A] hover:underline">Analisa</a>
+                                        <span class="text-slate-300">•</span>
+                                        <a href="<?php echo e($m['links']['payroll']); ?>" class="text-emerald-700 hover:underline">Payroll</a>
+                                    </div>
                                 </td>
                             </tr>
                         <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
@@ -467,40 +1060,44 @@
     <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
     <!-- TAB 2: ANALITIK KEUANGAN -->
-    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'financial'): ?>
+    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'financial' && ($overviewData['has_years'] ?? false)): ?>
         <?php
             $fin = $financialData['financial_summary'] ?? [];
+            $marginSum = $financialData['margin_summary'] ?? [];
+            $costSum = $financialData['cost_summary'] ?? [];
             $monthly = $financialData['monthly_breakdown'] ?? [];
+            $finHas = (bool) ($fin['has_data'] ?? false);
+            $bankHas = (bool) ($fin['has_bank_data'] ?? false);
         ?>
 
-        <!-- Consolidated Recognition & Anti-Double-Counting Notice -->
+        <!-- Consolidated Recognition Notice -->
         <div class="bg-white border border-slate-200/60 shadow-2xs rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div class="space-y-1">
                 <div class="flex flex-wrap items-center gap-2">
                     <span class="px-2.5 py-0.5 rounded-full bg-[#142B4A] text-white text-[10px] font-bold uppercase tracking-wider">
-                        Aturan Pengakuan Keuangan Konsolidasi
+                        Aturan Rank &amp; Keuangan Konsolidasi
                     </span>
                     <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold uppercase">
                         Anti-Double-Counting Aktif
                     </span>
                 </div>
                 <p class="text-sm font-bold text-slate-900">
-                    Laba Bersih Konsolidasi = Gross Margin − Biaya Operasional (Analisa Cost) − Payroll Tercatat − Uang Makan
+                    Laba Bersih (Rank!C7) = Gross Margin − Biaya Operasional (Cost!X22) − Payroll Tercatat
                 </p>
                 <p class="text-xs text-slate-500">
-                    Lembar kerja <strong>Cost Analisa</strong> hanya memuat biaya produksi/kemasan/utilitas. Modul <strong>Payroll</strong> dan <strong>Uang Makan</strong> dicatat pada tabel masing-masing dan dipotong terpisah agar tidak terjadi penghitungan ganda.
+                    Saldo Bank (BRI &amp; BNI) serta pengeluaran Uang Makan disajikan terpisah dari perhitungan Laba Bersih agar konsisten dengan rumus asli Rank workbook.
                 </p>
             </div>
             <div class="shrink-0 bg-slate-50 rounded-xl border border-slate-200/80 px-4 py-3 text-xs space-y-1">
                 <div class="text-slate-500">Laba Bersih Berbasis Kas (Payroll Terbayar):</div>
                 <div class="text-base font-black text-emerald-700 font-mono tabular-nums">
-                    Rp <?php echo e(number_format($fin['total_nett_cash'] ?? 0, 0, ',', '.')); ?>
+                    <?php echo e($fmtRp($fin['total_nett_cash'] ?? 0, $finHas)); ?>
 
                 </div>
             </div>
         </div>
 
-        <!-- Separated Operational vs Payroll vs Uang Makan Breakdown Cards -->
+        <!-- Separated Operational vs Payroll vs Bank vs Uang Makan Breakdown Cards -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-2">
                 <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Bahan Baku (RM Analisa)</span>
@@ -517,7 +1114,7 @@
                     Rp <?php echo e(number_format($fin['total_cost'] ?? 0, 0, ',', '.')); ?>
 
                 </div>
-                <p class="text-xs text-slate-500">Kemasan, listrik, air, es, transport &amp; sewa (non-gaji)</p>
+                <p class="text-xs text-slate-500">Supporting: Rp <?php echo e(number_format($costSum['supporting_material_cost'] ?? 0, 0, ',', '.')); ?> • Utility: Rp <?php echo e(number_format($costSum['utility_cost'] ?? 0, 0, ',', '.')); ?></p>
             </div>
 
             <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-2">
@@ -532,13 +1129,19 @@
                 </p>
             </div>
 
-            <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-2">
-                <span class="text-xs font-bold text-amber-700 uppercase tracking-wider">Pengeluaran Uang Makan</span>
-                <div class="text-2xl font-black text-amber-800 font-mono tabular-nums">
-                    Rp <?php echo e(number_format($fin['total_meal_allowance'] ?? 0, 0, ',', '.')); ?>
+            <div class="bg-slate-50 p-5 rounded-xl border border-slate-200/80 shadow-2xs space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">Saldo Kas/Bank Terpisah</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-500 font-bold">Non-Laba</span>
+                </div>
+                <div class="text-2xl font-black text-slate-900 font-mono tabular-nums">
+                    Rp <?php echo e(number_format($fin['total_bank'] ?? 0, 0, ',', '.')); ?>
 
                 </div>
-                <p class="text-xs text-slate-500">Dicatat terpisah dari biaya operasional &amp; payroll</p>
+                <p class="text-xs text-slate-600 font-mono tabular-nums">
+                    BRI: Rp <?php echo e(number_format($fin['bank_bri'] ?? 0, 0, ',', '.')); ?> • BNI: Rp <?php echo e(number_format($fin['bank_bni'] ?? 0, 0, ',', '.')); ?>
+
+                </p>
             </div>
         </div>
 
@@ -547,7 +1150,7 @@
             <div class="p-5 border-b border-slate-100 flex items-center justify-between">
                 <div>
                     <h3 class="text-base font-bold text-slate-900">Buku Besar Finansial Konsolidasi (<?php echo e($scopeLabel); ?>)</h3>
-                    <p class="text-xs text-slate-500">Memisahkan biaya produksi Analisa, beban Payroll tercatat vs terbayar, serta Uang Makan</p>
+                    <p class="text-xs text-slate-500">Memisahkan biaya produksi Analisa, beban Payroll tercatat vs terbayar, Laba Bersih (Margin − Cost − Payroll), dan saldo Bank (BRI/BNI)</p>
                 </div>
                 <span class="px-2.5 py-1 rounded-full text-xs font-bold uppercase <?php echo e(($financialData['is_archived'] ?? false) ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'); ?>">
                     <?php echo e(($financialData['is_archived'] ?? false) ? 'Tahun Diarsipkan' : 'Tahun Aktif'); ?>
@@ -566,40 +1169,43 @@
                             <th class="px-4 py-3 text-right">Biaya Ops (Rp)</th>
                             <th class="px-4 py-3 text-right text-emerald-700">Payroll Tercatat</th>
                             <th class="px-4 py-3 text-right text-teal-700">Payroll Terbayar</th>
-                            <th class="px-4 py-3 text-right text-amber-700">Uang Makan</th>
                             <th class="px-4 py-3 text-right">Laba Bersih (Rp)</th>
-                            <th class="px-4 py-3 text-right">Saldo Kas/Bank</th>
+                            <th class="px-4 py-3 text-right">BRI / BNI / Total Bank</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                         <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $monthly; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $m): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
                             <tr class="hover:bg-slate-50/70 transition-colors">
                                 <td class="px-4 py-3 font-sans font-bold text-slate-800"><?php echo e($m['name']); ?></td>
-                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($m['financial']['omset'] > 0 ? number_format($m['financial']['omset'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right text-slate-600"><?php echo e($m['financial']['rm'] > 0 ? number_format($m['financial']['rm'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right font-bold text-emerald-700"><?php echo e($m['financial']['margin'] > 0 ? number_format($m['financial']['margin'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right text-amber-700"><?php echo e($m['financial']['cost'] > 0 ? number_format($m['financial']['cost'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right text-emerald-700 font-semibold"><?php echo e($m['financial']['payroll'] > 0 ? number_format($m['financial']['payroll'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right text-teal-700"><?php echo e($m['financial']['payroll_paid'] > 0 ? number_format($m['financial']['payroll_paid'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right text-amber-700"><?php echo e(($m['financial']['meal_allowance'] ?? 0) > 0 ? number_format($m['financial']['meal_allowance'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right font-black <?php echo e($m['financial']['nett'] < 0 ? 'text-slate-700' : 'text-[#142B4A]'); ?>">
-                                    <?php echo e($m['financial']['nett'] != 0 ? number_format($m['financial']['nett'], 0, ',', '.') : '-'); ?>
+                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($m['financial']['omset'] > 0 ? number_format($m['financial']['omset'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right text-slate-600"><?php echo e($m['financial']['rm'] > 0 ? number_format($m['financial']['rm'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right font-bold text-emerald-700"><?php echo e($m['financial']['margin'] != 0 ? number_format($m['financial']['margin'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right text-amber-700"><?php echo e($m['financial']['cost'] > 0 ? number_format($m['financial']['cost'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right text-emerald-700 font-semibold"><?php echo e($m['financial']['payroll'] > 0 ? number_format($m['financial']['payroll'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right text-teal-700"><?php echo e($m['financial']['payroll_paid'] > 0 ? number_format($m['financial']['payroll_paid'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right font-black <?php echo e($m['financial']['nett'] < 0 ? 'text-rose-700' : 'text-[#142B4A]'); ?>">
+                                    <?php echo e($m['financial']['nett'] != 0 ? number_format($m['financial']['nett'], 0, ',', '.') : '—'); ?>
 
                                 </td>
-                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($m['financial']['bank'] > 0 ? number_format($m['financial']['bank'], 0, ',', '.') : '-'); ?></td>
+                                <td class="px-4 py-3 text-right text-slate-700">
+                                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(($m['financial']['bank'] ?? 0) > 0 || ($m['financial']['bank_bri'] ?? 0) > 0 || ($m['financial']['bank_bni'] ?? 0) > 0): ?>
+                                        <?php echo e(number_format($m['financial']['bank_bri'] ?? 0, 0, ',', '.')); ?> / <?php echo e(number_format($m['financial']['bank_bni'] ?? 0, 0, ',', '.')); ?> / <strong><?php echo e(number_format($m['financial']['bank'], 0, ',', '.')); ?></strong>
+                                    <?php else: ?>
+                                        —
+                                    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                                </td>
                             </tr>
                         <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
                     </tbody>
                     <tfoot class="bg-slate-100/80 font-bold border-t border-slate-200 text-slate-900">
                         <tr>
-                            <td class="px-4 py-3.5 font-sans">TOTAL <?php echo e($selectedMonth ? strtoupper($monthOptions[$selectedMonth] ?? '') : 'TAHUNAN'); ?></td>
+                            <td class="px-4 py-3.5 font-sans">TOTAL <?php echo e($selectedMonth ? strtoupper($monthOptions[$selectedMonth] ?? '') : 'PERIODE'); ?></td>
                             <td class="px-4 py-3.5 text-right"><?php echo e(number_format($fin['total_omset'] ?? 0, 0, ',', '.')); ?></td>
                             <td class="px-4 py-3.5 text-right"><?php echo e(number_format($fin['total_rm'] ?? 0, 0, ',', '.')); ?></td>
                             <td class="px-4 py-3.5 text-right text-emerald-700"><?php echo e(number_format($fin['total_margin'] ?? 0, 0, ',', '.')); ?></td>
                             <td class="px-4 py-3.5 text-right text-amber-700"><?php echo e(number_format($fin['total_cost'] ?? 0, 0, ',', '.')); ?></td>
                             <td class="px-4 py-3.5 text-right text-emerald-800"><?php echo e(number_format($fin['total_payroll'] ?? 0, 0, ',', '.')); ?></td>
                             <td class="px-4 py-3.5 text-right text-teal-700"><?php echo e(number_format($fin['total_payroll_paid'] ?? 0, 0, ',', '.')); ?></td>
-                            <td class="px-4 py-3.5 text-right text-amber-800"><?php echo e(number_format($fin['total_meal_allowance'] ?? 0, 0, ',', '.')); ?></td>
                             <td class="px-4 py-3.5 text-right text-[#142B4A]"><?php echo e(number_format($fin['total_nett'] ?? 0, 0, ',', '.')); ?></td>
                             <td class="px-4 py-3.5 text-right"><?php echo e(number_format($fin['total_bank'] ?? 0, 0, ',', '.')); ?></td>
                         </tr>
@@ -609,10 +1215,11 @@
         </div>
     <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
-    <!-- TAB 3: ANALITIK OPERASIONAL (PRESERVED UNCHANGED) -->
-    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'operational'): ?>
+    <!-- TAB 3: ANALITIK OPERASIONAL -->
+    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'operational' && ($overviewData['has_years'] ?? false)): ?>
         <?php
             $ops = $operationalData['operational_summary'] ?? [];
+            $costSum = $operationalData['cost_summary'] ?? [];
             $utils = $operationalData['utilities_and_supplies'] ?? [];
         ?>
 
@@ -630,15 +1237,15 @@
                 <div class="text-2xl font-black text-emerald-700 font-mono tabular-nums">
                     <?php echo e(number_format($ops['total_fillet_kg'] ?? 0, 1, ',', '.')); ?> <span class="text-sm font-normal text-slate-400">Kg</span>
                 </div>
-                <p class="text-xs text-slate-500 tabular-nums">Rasio fillet terhadap bahan baku: <strong><?php echo e($ops['rendemen_fillet_pct'] ?? 0); ?>%</strong></p>
+                <p class="text-xs text-slate-500 tabular-nums">Rasio fillet terhadap bahan baku: <strong><?php echo e($ops['rendemen_fillet_pct'] ?? 0); ?>%</strong> • Treat: <strong><?php echo e($ops['treat_pct'] ?? 0); ?>%</strong></p>
             </div>
 
             <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-2">
-                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Finished Goods Siap Jual</span>
+                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Finished Goods, Side Produk &amp; Timbunan</span>
                 <div class="text-2xl font-black text-[#142B4A] font-mono tabular-nums">
                     <?php echo e(number_format($ops['total_finished_goods_kg'] ?? 0, 1, ',', '.')); ?> <span class="text-sm font-normal text-slate-400">Kg</span>
                 </div>
-                <p class="text-xs text-slate-500 tabular-nums">Total rendemen keseluruhan: <strong><?php echo e($ops['total_rendemen_pct'] ?? 0); ?>%</strong></p>
+                <p class="text-xs text-slate-500 tabular-nums">Side Produk: <strong><?php echo e(number_format($ops['total_side_product_kg'] ?? 0, 1, ',', '.')); ?> Kg</strong> • Timbunan: <strong><?php echo e(number_format($ops['total_timbunan_kg'] ?? 0, 1, ',', '.')); ?> Kg</strong> • Rendemen: <strong><?php echo e($ops['total_rendemen_pct'] ?? 0); ?>%</strong></p>
             </div>
         </div>
 
@@ -649,6 +1256,25 @@
                     <p class="text-xs text-slate-500">Diringkas dari lembar kerja Cost dan Pendukung</p>
                 </div>
                 <span class="text-xs font-mono text-slate-400"><?php echo e($scopeLabel); ?></span>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
+                <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70 space-y-1">
+                    <span class="text-[10px] font-sans font-bold text-amber-800 uppercase">Supporting Material Cost</span>
+                    <div class="font-bold text-slate-900">Rp <?php echo e(number_format($costSum['supporting_material_cost'] ?? 0, 0, ',', '.')); ?></div>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70 space-y-1">
+                    <span class="text-[10px] font-sans font-bold text-amber-800 uppercase">Operational Cost</span>
+                    <div class="font-bold text-slate-900">Rp <?php echo e(number_format($costSum['operational_cost'] ?? 0, 0, ',', '.')); ?></div>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70 space-y-1">
+                    <span class="text-[10px] font-sans font-bold text-amber-800 uppercase">Utility Cost</span>
+                    <div class="font-bold text-slate-900">Rp <?php echo e(number_format($costSum['utility_cost'] ?? 0, 0, ',', '.')); ?></div>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70 space-y-1">
+                    <span class="text-[10px] font-sans font-bold text-amber-800 uppercase">Other Expenses</span>
+                    <div class="font-bold text-slate-900">Rp <?php echo e(number_format($costSum['other_expenses'] ?? 0, 0, ',', '.')); ?></div>
+                </div>
             </div>
 
             <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs font-mono tabular-nums">
@@ -693,9 +1319,12 @@
     <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
     <!-- TAB 4: ANALITIK PAYROLL (STRICTLY OWNER ONLY) -->
-    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'payroll' && $user->isOwner()): ?>
+    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'payroll' && $user->isOwner() && ($overviewData['has_years'] ?? false)): ?>
         <?php
             $pSum = $payrollData['summary'] ?? [];
+            $attSum = $payrollData['attendance_summary'] ?? [];
+            $borSum = $payrollData['borongan_summary'] ?? [];
+            $thrSum = $payrollData['thr_summary'] ?? [];
             $pCharts = $payrollData['charts'] ?? [];
             $pTables = $payrollData['tables'] ?? [];
             $trends = $pCharts['monthly_payroll_trends'] ?? [];
@@ -725,13 +1354,13 @@
 
                 </div>
                 <p class="text-[11px] text-slate-500 tabular-nums">
-                    Terbayar: <strong class="text-emerald-700">Rp <?php echo e(number_format($pSum['total_payroll_paid'] ?? 0, 0, ',', '.')); ?></strong> • Belum: <strong class="text-amber-700">Rp <?php echo e(number_format($pSum['total_payroll_unpaid'] ?? 0, 0, ',', '.')); ?></strong>
+                    Gaji Pokok: <strong>Rp <?php echo e(number_format($pSum['total_base_salary'] ?? 0, 0, ',', '.')); ?></strong> • Terbayar: <strong class="text-emerald-700">Rp <?php echo e(number_format($pSum['total_payroll_paid'] ?? 0, 0, ',', '.')); ?></strong> • Belum: <strong class="text-amber-700">Rp <?php echo e(number_format($pSum['total_payroll_unpaid'] ?? 0, 0, ',', '.')); ?></strong>
                 </p>
             </div>
 
             <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-1">
                 <div class="flex items-center justify-between text-xs text-slate-500 font-bold uppercase tracking-wider">
-                    <span>Jumlah Karyawan</span>
+                    <span>Absensi &amp; Jumlah Karyawan</span>
                     <span class="text-emerald-700 font-mono">SDM</span>
                 </div>
                 <div class="text-2xl font-black text-slate-900 font-mono tabular-nums">
@@ -739,8 +1368,7 @@
 
                 </div>
                 <p class="text-[11px] text-slate-500 tabular-nums">
-                    Karyawan unik dalam periode • Master aktif: <?php echo e($pSum['active_master_employees'] ?? 0); ?>
-
+                    Hadir: <strong><?php echo e($attSum['total_attendance'] ?? 0); ?></strong> • Absen: <strong><?php echo e($attSum['total_absences'] ?? 0); ?></strong> • Bongkar/Muat: <strong><?php echo e($attSum['total_loading_unloading'] ?? 0); ?></strong> • Lembur: <strong><?php echo e($attSum['total_all_overtime'] ?? 0); ?></strong>
                 </p>
             </div>
 
@@ -761,7 +1389,7 @@
 
             <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-1">
                 <div class="flex items-center justify-between text-xs text-slate-500 font-bold uppercase tracking-wider">
-                    <span>Total Bonus</span>
+                    <span>Total Bonus &amp; Tugas</span>
                     <span class="text-teal-700 font-mono">BONUS</span>
                 </div>
                 <div class="text-2xl font-black text-teal-700 font-mono tabular-nums">
@@ -769,28 +1397,28 @@
 
                 </div>
                 <p class="text-[11px] text-slate-500 tabular-nums">
-                    Tunjangan tugas (Bongkar/Muat/Lembur/OT): Rp <?php echo e(number_format($pSum['total_duties'] ?? 0, 0, ',', '.')); ?>
+                    Bongkar/Muat: Rp <?php echo e(number_format($pSum['total_loading_unloading_payments'] ?? 0, 0, ',', '.')); ?> • Lembur: Rp <?php echo e(number_format($pSum['total_overtime_payments'] ?? 0, 0, ',', '.')); ?>
 
                 </p>
             </div>
 
             <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-1">
                 <div class="flex items-center justify-between text-xs text-slate-500 font-bold uppercase tracking-wider">
-                    <span>Total Potongan Absensi</span>
-                    <span class="text-slate-600 font-mono">POTONGAN</span>
+                    <span>Borongan &amp; Potongan Absensi</span>
+                    <span class="text-slate-600 font-mono">BORONGAN</span>
                 </div>
                 <div class="text-2xl font-black text-slate-800 font-mono tabular-nums">
                     Rp <?php echo e(number_format($pSum['total_attendance_deductions'] ?? 0, 0, ',', '.')); ?>
 
                 </div>
-                <p class="text-[11px] text-slate-500">
-                    Akumulasi pengurangan ketidakhadiran karyawan
+                <p class="text-[11px] text-slate-500 tabular-nums">
+                    Output Borongan: <strong><?php echo e(number_format($borSum['total_output_kg'] ?? 0, 1, ',', '.')); ?> Kg</strong> • Total Upah: <strong>Rp <?php echo e(number_format($borSum['total_payable_wage'] ?? 0, 0, ',', '.')); ?></strong>
                 </p>
             </div>
 
             <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-1">
                 <div class="flex items-center justify-between text-xs text-slate-500 font-bold uppercase tracking-wider">
-                    <span>Total THR</span>
+                    <span>Total THR (<?php echo e($thrSum['eligible_employees_count'] ?? 0); ?> Eligible)</span>
                     <span class="text-emerald-700 font-mono">THR</span>
                 </div>
                 <div class="text-2xl font-black text-emerald-700 font-mono tabular-nums">
@@ -798,7 +1426,7 @@
 
                 </div>
                 <p class="text-[11px] text-slate-500 tabular-nums">
-                    THR Terbayar: Rp <?php echo e(number_format($pSum['thr_paid'] ?? 0, 0, ',', '.')); ?> • Belum: Rp <?php echo e(number_format($pSum['thr_unpaid'] ?? 0, 0, ',', '.')); ?>
+                    THR Terbayar: Rp <?php echo e(number_format($pSum['thr_paid'] ?? 0, 0, ',', '.')); ?> • Sisa: Rp <?php echo e(number_format($pSum['thr_unpaid'] ?? 0, 0, ',', '.')); ?>
 
                 </p>
             </div>
@@ -1003,9 +1631,9 @@
                                 <td class="px-4 py-3 text-right text-slate-700"><?php echo e(number_format($emp['total_base_salary'], 0, ',', '.')); ?></td>
                                 <td class="px-4 py-3 text-right text-teal-700"><?php echo e(number_format($emp['total_bonus'], 0, ',', '.')); ?></td>
                                 <td class="px-4 py-3 text-right text-slate-600"><?php echo e(number_format($emp['total_duties'], 0, ',', '.')); ?></td>
-                                <td class="px-4 py-3 text-right text-slate-600"><?php echo e($emp['total_deductions'] > 0 ? '-' . number_format($emp['total_deductions'], 0, ',', '.') : '-'); ?></td>
+                                <td class="px-4 py-3 text-right text-slate-600"><?php echo e($emp['total_deductions'] > 0 ? '-' . number_format($emp['total_deductions'], 0, ',', '.') : '—'); ?></td>
                                 <td class="px-4 py-3 text-right font-black text-emerald-700"><?php echo e(number_format($emp['total_net_salary'], 0, ',', '.')); ?></td>
-                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($emp['total_thr'] > 0 ? number_format($emp['total_thr'], 0, ',', '.') : '-'); ?></td>
+                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($emp['total_thr'] > 0 ? number_format($emp['total_thr'], 0, ',', '.') : '—'); ?></td>
                                 <td class="px-4 py-3 text-center font-sans">
                                     <?php
                                         $badgeClass = match($emp['payment_status']) {
@@ -1058,12 +1686,12 @@
                             <tr class="hover:bg-slate-50/70">
                                 <td class="px-4 py-3 font-sans font-bold text-slate-800"><?php echo e($mr['name']); ?></td>
                                 <td class="px-4 py-3 text-center text-slate-700"><?php echo e($mr['employee_count'] + $mr['borongan_worker_count']); ?></td>
-                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($mr['regular_recorded'] > 0 ? number_format($mr['regular_recorded'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($mr['borongan_payable'] > 0 ? number_format($mr['borongan_payable'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($mr['thr_recorded'] > 0 ? number_format($mr['thr_recorded'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right font-bold text-slate-900"><?php echo e($mr['total_cost'] > 0 ? number_format($mr['total_cost'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right font-semibold text-emerald-700"><?php echo e($mr['total_paid'] > 0 ? number_format($mr['total_paid'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-3 text-right font-semibold text-amber-700"><?php echo e($mr['unpaid_balance'] > 0 ? number_format($mr['unpaid_balance'], 0, ',', '.') : '-'); ?></td>
+                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($mr['regular_recorded'] > 0 ? number_format($mr['regular_recorded'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($mr['borongan_payable'] > 0 ? number_format($mr['borongan_payable'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right text-slate-700"><?php echo e($mr['thr_recorded'] > 0 ? number_format($mr['thr_recorded'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right font-bold text-slate-900"><?php echo e($mr['total_cost'] > 0 ? number_format($mr['total_cost'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right font-semibold text-emerald-700"><?php echo e($mr['total_paid'] > 0 ? number_format($mr['total_paid'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-3 text-right font-semibold text-amber-700"><?php echo e($mr['unpaid_balance'] > 0 ? number_format($mr['unpaid_balance'], 0, ',', '.') : '—'); ?></td>
                                 <td class="px-4 py-3 text-center font-sans text-[11px] uppercase font-bold text-slate-600">
                                     <?php echo e($mr['status']); ?>
 
@@ -1083,7 +1711,7 @@
     <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
     <!-- TAB 5: ANALITIK UANG MAKAN (INTEGRATED WITH DRAWER & CHART) -->
-    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'meal_allowance'): ?>
+    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'meal_allowance' && ($overviewData['has_years'] ?? false)): ?>
         <?php
             $mSum = $mealAllowanceData['summary'] ?? [];
             $mChart = $mealAllowanceData['chart'] ?? ['monthly_bars' => [], 'average_line' => 0, 'max_amount' => 1];
@@ -1260,7 +1888,6 @@
                             ?>
                             <div class="relative flex-1 h-full flex flex-col items-center justify-end group cursor-pointer"
                                  @click="openMonthDrawer(<?php echo e($bar['month']); ?>)">
-                                <!-- Hover Tooltip -->
                                 <div class="hidden group-hover:flex flex-col items-center absolute -top-2 -translate-y-full left-1/2 -translate-x-1/2 z-20 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[10px] whitespace-nowrap shadow-lg pointer-events-none">
                                     <span class="font-bold"><?php echo e($bar['name']); ?></span>
                                     <span class="font-mono tabular-nums">Rp <?php echo e(number_format($bar['amount'], 0, ',', '.')); ?></span>
@@ -1290,7 +1917,7 @@
                 </div>
             </div>
 
-            <!-- Tabel Rekap Pengeluaran Uang Makan per Bulan (Jan-Des) -->
+            <!-- Tabel Rekap Pengeluaran Uang Makan per Bulan -->
             <div class="bg-white rounded-xl border border-slate-200/60 shadow-2xs overflow-hidden">
                 <div class="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -1396,7 +2023,7 @@
                 </div>
             </div>
 
-            <!-- Quick Month Picker Modal for "+ Input Uang Makan" when "Semua Bulan" is active -->
+            <!-- Quick Month Picker Modal -->
             <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($selectedYear && $selectedMonth === null): ?>
                 <div x-show="inputMonthPickerOpen" x-cloak class="fixed inset-0 z-[120] overflow-y-auto" role="dialog" aria-modal="true">
                     <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]" @click="inputMonthPickerOpen = false"></div>
@@ -1423,7 +2050,7 @@
                 </div>
             <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
-            <!-- Slide-Over Detail Drawer (Transaksi Uang Makan Bulan Terpilih) -->
+            <!-- Slide-Over Detail Drawer -->
             <div x-show="drawerOpen" x-cloak class="fixed inset-0 z-[130] overflow-hidden" role="dialog" aria-modal="true">
                 <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]" @click="closeDrawer()"></div>
                 <div class="fixed inset-y-0 right-0 max-w-xl w-full bg-white shadow-2xl border-l border-slate-200 flex flex-col z-10" @click.stop>
@@ -1492,17 +2119,51 @@
         </div>
     <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
-    <!-- TAB 6: KOMPARASI TAHUNAN -->
+    <!-- TAB 6: KOMPARASI TAHUNAN (YoY & HISTORIS LINTAS TAHUN) -->
     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($activeTab === 'comparison'): ?>
         <?php
             $comparisonList = $comparisonData['comparison'] ?? [];
+            $maxYoyBar = max(1.0, (float) collect($comparisonList)->max(fn ($c) => max($c['financial']['total_omset'] ?? 0, $c['financial']['total_margin'] ?? 0, abs($c['financial']['total_nett'] ?? 0))));
         ?>
+
+        <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(count($comparisonList) > 0): ?>
+            <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900">Grafik Historis Lintas Tahun (YoY)</h3>
+                        <p class="text-xs text-slate-500">Perbandingan Omzet, Gross Margin, dan Laba Bersih antar tahun operasional</p>
+                    </div>
+                    <div class="flex items-center gap-3 text-[10px]">
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-[#142B4A] inline-block"></span> Omzet</span>
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-emerald-600 inline-block"></span> Margin</span>
+                        <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-teal-500 inline-block"></span> Laba Bersih</span>
+                    </div>
+                </div>
+                <div class="h-44 flex items-end gap-6 pt-4 border-b border-slate-200 px-4">
+                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__currentLoopData = $comparisonList; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $c): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                        <?php
+                            $cOmset = (float) ($c['financial']['total_omset'] ?? 0);
+                            $cMargin = (float) ($c['financial']['total_margin'] ?? 0);
+                            $cNett = max(0.0, (float) ($c['financial']['total_nett'] ?? 0));
+                        ?>
+                        <div class="flex flex-col items-center gap-1 h-full justify-end min-w-[72px]">
+                            <div class="flex items-end justify-center gap-1.5 h-36">
+                                <div class="w-4 rounded-t bg-[#142B4A]" style="height: <?php echo e($cOmset > 0 ? max(4, round(($cOmset / $maxYoyBar) * 100, 1)) : 0); ?>%"></div>
+                                <div class="w-4 rounded-t bg-emerald-600" style="height: <?php echo e($cMargin > 0 ? max(4, round(($cMargin / $maxYoyBar) * 100, 1)) : 0); ?>%"></div>
+                                <div class="w-4 rounded-t bg-teal-500" style="height: <?php echo e($cNett > 0 ? max(4, round(($cNett / $maxYoyBar) * 100, 1)) : 0); ?>%"></div>
+                            </div>
+                            <span class="text-xs font-bold font-mono text-slate-800"><?php echo e($c['year']); ?></span>
+                        </div>
+                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                </div>
+            </div>
+        <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
 
         <div class="bg-white rounded-xl border border-slate-200/60 shadow-2xs overflow-hidden">
             <div class="p-5 border-b border-slate-100 flex items-center justify-between flex-wrap gap-3">
                 <div>
                     <h3 class="text-base font-bold text-slate-900">Perbandingan Kinerja Konsolidasi Lintas Tahun Operasional</h3>
-                    <p class="text-xs text-slate-500">Mencakup performa keuangan konsolidasi, biaya operasional Analisa, beban Payroll, Uang Makan, dan jumlah karyawan (aktif maupun diarsipkan)</p>
+                    <p class="text-xs text-slate-500">Mencakup performa keuangan konsolidasi, pertumbuhan YoY %, biaya operasional Analisa, beban Payroll, THR, dan produksi (aktif maupun diarsipkan)</p>
                 </div>
                 <span class="text-xs font-mono tabular-nums text-slate-500">Total: <?php echo e(count($comparisonList)); ?> Tahun Terdaftar</span>
             </div>
@@ -1517,17 +2178,20 @@
                             <th class="px-4 py-3.5 text-right">Gross Margin (Rp)</th>
                             <th class="px-4 py-3.5 text-right">Biaya Ops (Rp)</th>
                             <th class="px-4 py-3.5 text-right text-emerald-700">Beban Payroll (Rp)</th>
-                            <th class="px-4 py-3.5 text-right text-amber-700">Uang Makan (Rp)</th>
                             <th class="px-4 py-3.5 text-center">Karyawan</th>
-                            <th class="px-4 py-3.5 text-right">Rata-rata Kompensasi</th>
                             <th class="px-4 py-3.5 text-right text-teal-700">THR (Rp)</th>
                             <th class="px-4 py-3.5 text-right">Laba Bersih (Rp)</th>
+                            <th class="px-4 py-3.5 text-right">YoY Laba</th>
+                            <th class="px-4 py-3.5 text-right">Bank BRI+BNI</th>
                             <th class="px-4 py-3.5 text-right">Input RM (Kg)</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                         <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php $__empty_1 = true; $__currentLoopData = $comparisonList; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $c): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); $__empty_1 = false; ?>
-                            <?php $cp = $c['payroll'] ?? []; ?>
+                            <?php
+                                $cp = $c['payroll'] ?? [];
+                                $yoyNett = $c['yoy']['nett_yoy_pct'] ?? null;
+                            ?>
                             <tr class="hover:bg-slate-50/70 transition-colors">
                                 <td class="px-4 py-4 font-sans font-black text-slate-900 text-sm"><?php echo e($c['year']); ?></td>
                                 <td class="px-4 py-4 font-sans">
@@ -1536,19 +2200,27 @@
 
                                     </span>
                                 </td>
-                                <td class="px-4 py-4 text-right text-slate-800"><?php echo e($c['financial']['total_omset'] > 0 ? number_format($c['financial']['total_omset'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-4 text-right font-bold text-emerald-700"><?php echo e($c['financial']['total_margin'] > 0 ? number_format($c['financial']['total_margin'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-4 text-right text-amber-700"><?php echo e($c['financial']['total_cost'] > 0 ? number_format($c['financial']['total_cost'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-4 text-right font-semibold text-emerald-700"><?php echo e(($cp['total_payroll_expense'] ?? 0) > 0 ? number_format($cp['total_payroll_expense'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-4 text-right font-semibold text-amber-700"><?php echo e(($c['financial']['total_meal_allowance'] ?? 0) > 0 ? number_format($c['financial']['total_meal_allowance'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-4 text-center text-slate-700"><?php echo e(($cp['employee_count'] ?? 0) > 0 ? $cp['employee_count'] : '-'); ?></td>
-                                <td class="px-4 py-4 text-right text-slate-700"><?php echo e(($cp['average_compensation'] ?? 0) > 0 ? number_format($cp['average_compensation'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-4 text-right text-teal-700"><?php echo e(($cp['thr_total'] ?? 0) > 0 ? number_format($cp['thr_total'], 0, ',', '.') : '-'); ?></td>
-                                <td class="px-4 py-4 text-right font-black <?php echo e($c['financial']['total_nett'] < 0 ? 'text-slate-700' : 'text-[#142B4A]'); ?>">
-                                    <?php echo e($c['financial']['total_nett'] != 0 ? number_format($c['financial']['total_nett'], 0, ',', '.') : '-'); ?>
+                                <td class="px-4 py-4 text-right text-slate-800"><?php echo e($c['financial']['total_omset'] > 0 ? number_format($c['financial']['total_omset'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-4 text-right font-bold text-emerald-700"><?php echo e($c['financial']['total_margin'] != 0 ? number_format($c['financial']['total_margin'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-4 text-right text-amber-700"><?php echo e($c['financial']['total_cost'] > 0 ? number_format($c['financial']['total_cost'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-4 text-right font-semibold text-emerald-700"><?php echo e(($cp['total_payroll_expense'] ?? 0) > 0 ? number_format($cp['total_payroll_expense'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-4 text-center text-slate-700"><?php echo e(($cp['employee_count'] ?? 0) > 0 ? $cp['employee_count'] : '—'); ?></td>
+                                <td class="px-4 py-4 text-right text-teal-700"><?php echo e(($cp['thr_total'] ?? 0) > 0 ? number_format($cp['thr_total'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-4 text-right font-black <?php echo e($c['financial']['total_nett'] < 0 ? 'text-rose-700' : 'text-[#142B4A]'); ?>">
+                                    <?php echo e($c['financial']['total_nett'] != 0 ? number_format($c['financial']['total_nett'], 0, ',', '.') : '—'); ?>
 
                                 </td>
-                                <td class="px-4 py-4 text-right text-slate-700"><?php echo e($c['operational']['total_rm_kg'] > 0 ? number_format($c['operational']['total_rm_kg'], 1, ',', '.') : '-'); ?></td>
+                                <td class="px-4 py-4 text-right">
+                                    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if($yoyNett === null): ?>
+                                        <span class="text-slate-400">—</span>
+                                    <?php else: ?>
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold <?php echo e($yoyNett >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'); ?>">
+                                            <?php echo e($yoyNett >= 0 ? '+' : ''); ?><?php echo e(number_format($yoyNett, 1, ',', '.')); ?>%
+                                        </span>
+                                    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+                                </td>
+                                <td class="px-4 py-4 text-right text-slate-700"><?php echo e(($c['financial']['total_bank'] ?? 0) > 0 ? number_format($c['financial']['total_bank'], 0, ',', '.') : '—'); ?></td>
+                                <td class="px-4 py-4 text-right text-slate-700"><?php echo e($c['operational']['total_rm_kg'] > 0 ? number_format($c['operational']['total_rm_kg'], 1, ',', '.') : '—'); ?></td>
                             </tr>
                         <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); if ($__empty_1): ?>
                             <tr>

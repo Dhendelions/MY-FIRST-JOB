@@ -165,13 +165,27 @@ class CompanyYearController extends Controller
             $activeTab = 'overview';
         }
 
-        $selectedYearVal = $request->has('year') ? (int) $request->query('year') : null;
+        $selectedYearVal = $request->has('year') && is_numeric($request->query('year'))
+            ? (int) $request->query('year')
+            : null;
         $monthRaw = $request->query('month');
         $selectedMonth = (is_numeric($monthRaw) && (int) $monthRaw >= 1 && (int) $monthRaw <= 12)
             ? (int) $monthRaw
             : null;
 
-        $overviewData = $this->analyticsService->getCompanyOverview($selectedYearVal, $selectedMonth, $user);
+        $filters = [
+            'month_from' => $request->query('month_from'),
+            'month_to' => $request->query('month_to'),
+            'date_from' => $request->query('date_from'),
+            'date_to' => $request->query('date_to'),
+            'commodity' => $request->query('commodity'),
+            'product' => $request->query('product'),
+        ];
+
+        $overviewData = $this->analyticsService->getCompanyOverview($selectedYearVal, $selectedMonth, $user, $filters);
+        $appliedFilters = $overviewData['applied_filters'] ?? $this->analyticsService->normalizeFilters($selectedMonth, $filters);
+        $selectedMonth = $appliedFilters['month'] ?? $selectedMonth;
+        $filterOptions = $overviewData['filter_options'] ?? ['commodities' => [], 'products' => []];
 
         $allYears = $overviewData['all_years'];
         $selectedYear = $overviewData['selected_year'];
@@ -185,21 +199,21 @@ class CompanyYearController extends Controller
 
         if ($selectedYear) {
             if ($activeTab === 'financial' || $activeTab === 'overview') {
-                $financialData = $this->analyticsService->getFinancialAnalytics($selectedYear, $selectedMonth);
+                $financialData = $this->analyticsService->getFinancialAnalytics($selectedYear, $selectedMonth, $filters);
             }
             if ($activeTab === 'operational' || $activeTab === 'overview') {
-                $operationalData = $this->analyticsService->getOperationalAnalytics($selectedYear, $selectedMonth);
+                $operationalData = $this->analyticsService->getOperationalAnalytics($selectedYear, $selectedMonth, $filters);
             }
             if ($activeTab === 'payroll') {
-                $payrollData = $this->analyticsService->getPayrollAnalytics($selectedYear, $selectedMonth, $user);
+                $payrollData = $this->analyticsService->getPayrollAnalytics($selectedYear, $selectedMonth, $user, $filters);
             }
             if ($activeTab === 'meal_allowance') {
-                $mealAllowanceData = $this->analyticsService->getMealAllowanceAnalytics($selectedYear, $selectedMonth, $user);
+                $mealAllowanceData = $this->analyticsService->getMealAllowanceAnalytics($selectedYear, $selectedMonth, $user, $filters);
             }
         }
 
         if ($activeTab === 'comparison') {
-            $comparisonData = $this->analyticsService->getYearlyComparison($user);
+            $comparisonData = $this->analyticsService->getYearlyComparison($user, $filters);
         }
 
         $monthOptions = [
@@ -213,6 +227,8 @@ class CompanyYearController extends Controller
                 'status' => 'success',
                 'active_tab' => $activeTab,
                 'selected_month' => $selectedMonth,
+                'applied_filters' => $appliedFilters,
+                'filter_options' => $filterOptions,
                 'overview' => $overviewData,
                 'financial' => $financialData,
                 'operational' => $operationalData,
@@ -228,6 +244,8 @@ class CompanyYearController extends Controller
             'allYears',
             'selectedYear',
             'selectedMonth',
+            'appliedFilters',
+            'filterOptions',
             'monthOptions',
             'overviewData',
             'financialData',
@@ -365,7 +383,11 @@ class CompanyYearController extends Controller
             abort(403, 'Akses ditolak: Hanya Owner yang memiliki wewenang untuk mengakses Perbandingan Tahunan.');
         }
 
-        $comparisonData = $this->analyticsService->getYearlyComparison($user);
+        $filters = [
+            'commodity' => $request->query('commodity'),
+            'product' => $request->query('product'),
+        ];
+        $comparisonData = $this->analyticsService->getYearlyComparison($user, $filters);
         $allYears = $comparisonData['all_years'];
         $comparisonList = $comparisonData['comparison'];
 

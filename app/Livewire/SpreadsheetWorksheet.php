@@ -5,6 +5,8 @@ namespace App\Livewire;
 use Livewire\Component;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use App\Events\AnalisaCellSaved;
+use App\Events\AnalisaStructureUpdated;
 use App\Models\SpreadsheetSheet;
 use App\Models\SpreadsheetColumn;
 use App\Models\SpreadsheetRow;
@@ -774,6 +776,22 @@ class SpreadsheetWorksheet extends Component
             saveTime: $saveTime,
         );
 
+        rescue(function () use ($savedCoord, $rowId, $colId, $key, $displayVal, $formula, $currentVersion, $changedCells, $saveTime): void {
+            broadcast(new AnalisaCellSaved(
+                sheetId: $this->sheetId,
+                coord: $savedCoord,
+                rowId: (int) $rowId,
+                colId: (int) $colId,
+                val: (string) ($this->cellsData[$key] ?? $displayVal),
+                formula: (string) ($this->cellsFormula[$key] ?? ($formula ?? '')),
+                display: (string) ($this->cellsDisplay[$key] ?? ($this->cellsData[$key] ?? $displayVal)),
+                version: (int) $currentVersion,
+                changedCells: $changedCells,
+                editor: AnalisaCellSaved::editorFromUser(Auth::user()),
+                savedAt: $saveTime,
+            ))->toOthers();
+        }, report: false);
+
         $this->dispatch(
             'toast',
             message: $conflict
@@ -876,6 +894,15 @@ class SpreadsheetWorksheet extends Component
         app(SpreadsheetActivityRecorder::class)->record(Auth::user(), $this->sheet, 'format_changed', $column->letter . $row->sort_order, null, null, ['property' => $property]);
 
         $this->saveStatus = 'Format Tersimpan ' . date('H:i:s');
+        rescue(function () use ($column, $row): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $this->sheetId,
+                action: 'format_changed',
+                detail: "Format sel {$column->letter}{$row->sort_order} diperbarui",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
         $this->dispatch('toast', message: 'Format sel diterapkan', type: 'success');
     }
 
@@ -919,6 +946,21 @@ class SpreadsheetWorksheet extends Component
 
         $this->evaluateAllFormulas();
         $this->recalculateSummary();
+        rescue(function () use ($rowId, $colId, $key, $lastAction): void {
+            broadcast(new AnalisaCellSaved(
+                sheetId: $this->sheetId,
+                coord: (string) ($lastAction['coord'] ?? ''),
+                rowId: (int) $rowId,
+                colId: (int) $colId,
+                val: (string) ($this->cellsData[$key] ?? ''),
+                formula: (string) ($this->cellsFormula[$key] ?? ''),
+                display: (string) ($this->cellsDisplay[$key] ?? ($this->cellsData[$key] ?? '')),
+                version: (int) ($this->cellsVersions[$key] ?? 1),
+                changedCells: [],
+                editor: AnalisaCellSaved::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
         $this->dispatch('toast', message: 'Perubahan dibatalkan (Undo)', type: 'info');
     }
 
@@ -961,6 +1003,21 @@ class SpreadsheetWorksheet extends Component
 
         $this->evaluateAllFormulas();
         $this->recalculateSummary();
+        rescue(function () use ($rowId, $colId, $key, $lastAction): void {
+            broadcast(new AnalisaCellSaved(
+                sheetId: $this->sheetId,
+                coord: (string) ($lastAction['coord'] ?? ''),
+                rowId: (int) $rowId,
+                colId: (int) $colId,
+                val: (string) ($this->cellsData[$key] ?? ''),
+                formula: (string) ($this->cellsFormula[$key] ?? ''),
+                display: (string) ($this->cellsDisplay[$key] ?? ($this->cellsData[$key] ?? '')),
+                version: (int) ($this->cellsVersions[$key] ?? 1),
+                changedCells: [],
+                editor: AnalisaCellSaved::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
         $this->dispatch('toast', message: 'Tindakan diulangi (Redo)', type: 'info');
     }
 
@@ -1014,6 +1071,15 @@ class SpreadsheetWorksheet extends Component
         });
 
         $this->loadSheetData();
+        rescue(function () use ($direction): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $this->sheetId,
+                action: 'column_sorted',
+                detail: "Data diurutkan ({$direction})",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
         $this->dispatch('toast', message: "Data diurutkan ({$direction})", type: 'success');
     }
 
@@ -1057,6 +1123,17 @@ class SpreadsheetWorksheet extends Component
         $this->replaceText = '';
         $this->evaluateAllFormulas();
         $this->recalculateSummary();
+        if ($count > 0) {
+            rescue(function () use ($count): void {
+                broadcast(new AnalisaStructureUpdated(
+                    sheetId: $this->sheetId,
+                    action: 'find_replace',
+                    detail: "Mengganti {$count} sel",
+                    editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                    savedAt: now()->format('H:i:s'),
+                ))->toOthers();
+            }, report: false);
+        }
         $this->dispatch('toast', message: "Berhasil mengganti {$count} sel yang cocok.", type: 'success');
     }
 
@@ -1078,6 +1155,15 @@ class SpreadsheetWorksheet extends Component
         ]);
 
         $this->loadSheetData();
+        rescue(function () use ($nextLetter): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $this->sheetId,
+                action: 'column_added',
+                detail: "Kolom {$nextLetter} ditambahkan",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
         $this->dispatch('toast', message: "Kolom {$nextLetter} berhasil ditambahkan", type: 'success');
         app(SpreadsheetActivityRecorder::class)->record(Auth::user(), $this->sheet, 'column_added', $nextLetter);
     }
@@ -1100,9 +1186,19 @@ class SpreadsheetWorksheet extends Component
             $this->columnPendingDeleteCount = $populatedCount;
             $this->showDeleteColumnModal = true;
         } else {
+            $letter = $col->letter;
             $col->delete();
             $this->loadSheetData();
-            $this->dispatch('toast', message: "Kolom {$col->letter} dihapus", type: 'info');
+            rescue(function () use ($letter): void {
+                broadcast(new AnalisaStructureUpdated(
+                    sheetId: $this->sheetId,
+                    action: 'column_deleted',
+                    detail: "Kolom {$letter} dihapus",
+                    editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                    savedAt: now()->format('H:i:s'),
+                ))->toOthers();
+            }, report: false);
+            $this->dispatch('toast', message: "Kolom {$letter} dihapus", type: 'info');
         }
     }
 
@@ -1115,6 +1211,15 @@ class SpreadsheetWorksheet extends Component
             if ($col) {
                 $letter = $col->letter;
                 $col->delete();
+                rescue(function () use ($letter): void {
+                    broadcast(new AnalisaStructureUpdated(
+                        sheetId: $this->sheetId,
+                        action: 'column_deleted',
+                        detail: "Kolom {$letter} dihapus",
+                        editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                        savedAt: now()->format('H:i:s'),
+                    ))->toOthers();
+                }, report: false);
                 $this->dispatch('toast', message: "Kolom {$letter} dan datanya telah dihapus", type: 'warning');
             }
         }
@@ -1204,6 +1309,15 @@ class SpreadsheetWorksheet extends Component
         }
         unset($col);
         $this->buildRenderedGrid();
+        rescue(function () use ($trimmed): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $this->sheetId,
+                action: 'column_title_updated',
+                detail: "Judul kolom diperbarui ({$trimmed})",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
         $this->dispatch('toast', message: 'Judul kolom disimpan ke database', type: 'success');
     }
 
@@ -1273,6 +1387,15 @@ class SpreadsheetWorksheet extends Component
         $this->hydrateSheetData();
         $this->evaluateAllFormulas();
         app(SpreadsheetActivityRecorder::class)->record(Auth::user(), $this->sheet, 'row_added', 'A' . $newRow->sort_order);
+        rescue(function () use ($newRow): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $this->sheetId,
+                action: 'row_added',
+                detail: "Baris {$newRow->sort_order} ditambahkan",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
         $this->dispatch('toast', message: "Baris {$newRow->sort_order} ditambahkan", type: 'info');
     }
 
@@ -1290,6 +1413,15 @@ class SpreadsheetWorksheet extends Component
             app(SpreadsheetActivityRecorder::class)->record(Auth::user(), $this->sheet, 'row_deleted', 'A' . $row->sort_order);
         });
         $this->loadSheetData();
+        rescue(function () use ($order): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $this->sheetId,
+                action: 'row_deleted',
+                detail: "Baris {$order} dihapus",
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
         $this->dispatch('toast', message: 'Baris dihapus', type: 'info');
     }
 
@@ -1390,6 +1522,15 @@ class SpreadsheetWorksheet extends Component
         });
 
         $this->loadSheetData();
+        rescue(function () use ($lines): void {
+            broadcast(new AnalisaStructureUpdated(
+                sheetId: $this->sheetId,
+                action: 'cells_pasted',
+                detail: 'Menempel ' . count($lines) . ' baris data',
+                editor: AnalisaStructureUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ))->toOthers();
+        }, report: false);
         $this->dispatch(
             'toast',
             message: $conflicts > 0
