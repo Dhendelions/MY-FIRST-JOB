@@ -16,6 +16,8 @@
         saveState: 'saved',
         saveMessage: '',
         savePromise: null,
+        pendingChanges: {},
+        saveTimer: null,
         isRowMutation: false,
         collabChannel: null,
         collabUnsubStatus: null,
@@ -151,6 +153,7 @@
         },
         destroy() {
             if (this.typingClearTimer) clearTimeout(this.typingClearTimer);
+            if (this.saveTimer) clearTimeout(this.saveTimer);
             if (this.collabUnsubStatus) this.collabUnsubStatus();
             this.collabChannel?.leave();
             this.collabChannel = null;
@@ -216,6 +219,9 @@
             }
         },
         selectCell(coord, field, value, index, tableId, cell) {
+            // Keep the previous edit locally first. This lets users move
+            // across several cells without issuing one HTTP request per cell.
+            this.queueActiveCell();
             document.querySelectorAll('.meal-cell.is-selected').forEach(selected => selected.classList.remove('is-selected'));
             if (cell) cell.classList.add('is-selected');
             this.activeCoord = coord;
@@ -236,6 +242,10 @@
                 this.selectedExpectedVersion = null;
             }
             let displayValue = value ?? '';
+            const pendingKey = field && index !== null && tableId ? tableId + ':' + index + ':' + field : null;
+            if (pendingKey && this.pendingChanges[pendingKey]) {
+                displayValue = this.pendingChanges[pendingKey].value;
+            }
             if (field === 'price' && displayValue !== '') {
                 displayValue = 'Rp ' + new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Number(displayValue) || 0);
             }
@@ -245,34 +255,92 @@
             this.saveMessage = '';
             this.$nextTick(() => this.$refs.formulaBar.focus({ preventScroll: true }));
         },
-        async saveActiveCell() {
-            if (!this.canEdit || this.selectedIndex === null || !this.selectedField) return true;
+        queueActiveCell() {
+            if (!this.canEdit || this.selectedIndex === null || !this.selectedField || !this.selectedTableId) return false;
             const value = this.activeValue.trim();
-            if (value === this.originalValue) return true;
+            if (value === this.originalValue) return false;
+
+            const key = this.selectedTableId + ':' + this.selectedIndex + ':' + this.selectedField;
+            this.pendingChanges[key] = {
+                index: this.selectedIndex,
+                field: this.selectedField,
+                value: value,
+                table_id: this.selectedTableId,
+                expected_version: this.selectedExpectedVersion,
+                coord: this.activeCoord,
+            };
+            this.originalValue = value;
+            this.saveState = 'saving';
+            this.saveMessage = '';
+            this.scheduleSave();
+            return true;
+        },
+        scheduleSave() {
+            if (this.saveTimer) clearTimeout(this.saveTimer);
+            this.saveTimer = setTimeout(() => this.flushPendingChanges(), 250);
+        },
+        async flushPendingChanges() {
             if (this.savePromise) return this.savePromise;
-            const index = this.selectedIndex;
-            const field = this.selectedField;
-            const tableId = this.selectedTableId;
-            const coord = this.activeCoord;
-            const expectedVersion = this.selectedExpectedVersion;
+            const changes = Object.values(this.pendingChanges);
+            if (!changes.length) return true;
+            if (this.saveTimer) {
+                clearTimeout(this.saveTimer);
+                this.saveTimer = null;
+            }
+
             this.saveState = 'saving';
             this.saveMessage = '';
             this.savePromise = (async () => {
                 try {
-                    const saved = await $wire.saveCell(index, field, value, tableId, expectedVersion);
-                    if (saved === false) {
-                        this.saveState = 'error';
-                        if (!this.saveMessage) {
+                    const result = await $wire.saveCells(changes);
+                    if (!result || result.status !== 'success') {
+                        if (result?.status === 'conflict') {
+                            (result.conflicts || []).forEach((conflict) => {
+                                const key = conflict.table_id + ':' + conflict.index + ':' + conflict.field;
+                                this.cellVersions[key] = Number(conflict.current_version || 0);
+                                if (this.pendingChanges[key]) {
+                                    this.pendingChanges[key].expected_version = this.cellVersions[key];
+                                }
+                            });
+                            this.saveMessage = 'Konflik edit: data Anda tetap di input. Tinjau lalu simpan kembali bila diperlukan.';
+                        } else if (result?.status === 'invalid') {
                             this.saveMessage = 'Data gagal disimpan. Periksa kembali nilainya.';
+                        } else {
+                            this.saveMessage = 'Data gagal disimpan. Periksa koneksi dan coba lagi.';
                         }
+                        this.saveState = 'error';
                         return false;
                     }
-                    const verKey = tableId + ':' + index + ':' + field;
-                    this.cellVersions[verKey] = Number(($wire.cellVersions && $wire.cellVersions[verKey]) || ((expectedVersion || 0) + 1));
-                    this.selectedExpectedVersion = this.cellVersions[verKey];
-                    if (this.activeCoord === coord) this.originalValue = value;
+
+                    (result.saved || []).forEach((saved) => {
+                        const key = saved.table_id + ':' + saved.index + ':' + saved.field;
+                        const pending = this.pendingChanges[key];
+                        const sent = changes.find((change) => (
+                            change.table_id === saved.table_id
+                            && change.index === saved.index
+                            && change.field === saved.field
+                        ));
+                        if (pending && pending === sent) delete this.pendingChanges[key];
+
+                        this.cellVersions[key] = Number(saved.version || 0);
+                        const td = this.findCellTd(saved.table_id, saved.coord || this.columnCoordinate(saved.field, saved.index));
+                        if (td) {
+                            td.textContent = saved.field === 'price' && saved.saved_value !== ''
+                                ? 'Rp ' + new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Number(saved.saved_value || 0))
+                                : String(saved.saved_value ?? '');
+                        }
+                        const totalTd = this.findTotalTd(saved.table_id);
+                        if (totalTd) {
+                            totalTd.textContent = 'Rp ' + new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Number(saved.table_total || 0));
+                        }
+                        if (Number(this.selectedTableId) === Number(saved.table_id)
+                            && Number(this.selectedIndex) === Number(saved.index)
+                            && this.selectedField === saved.field) {
+                            this.selectedExpectedVersion = this.cellVersions[key];
+                        }
+                        this.collabChannel?.whisper('cell-blur', { table_id: saved.table_id, coord: saved.coord || this.columnCoordinate(saved.field, saved.index) });
+                    });
                     this.saveState = 'saved';
-                    this.collabChannel?.whisper('cell-blur', { table_id: tableId, coord: coord });
                     return true;
                 } catch (error) {
                     this.saveState = 'error';
@@ -281,9 +349,17 @@
                     return false;
                 } finally {
                     this.savePromise = null;
+                    if (Object.keys(this.pendingChanges).length && this.saveState !== 'error') this.scheduleSave();
                 }
             })();
             return this.savePromise;
+        },
+        columnCoordinate(field, index) {
+            return ({ purchase_date: 'A', item_name: 'B', quantity_kg: 'C', price: 'D' })[field] + (Number(index) + 2);
+        },
+        async saveActiveCell() {
+            this.queueActiveCell();
+            return this.flushPendingChanges();
         },
         async addRow(tableId) {
             if (this.isLocked || this.isRowMutation || !(await this.saveActiveCell())) return;
@@ -590,7 +666,7 @@
                @focus="isFormulaFocused = true"
                @input="handleFormulaInput()"
                @keydown.enter.prevent="saveActiveCell()"
-               @blur="isFormulaFocused = false; saveActiveCell().then(() => { if (pendingRemoteRefresh) { pendingRemoteRefresh = false; $wire.loadRows(); } })"
+               @blur="isFormulaFocused = false; queueActiveCell(); if (pendingRemoteRefresh) { flushPendingChanges().then(() => { pendingRemoteRefresh = false; $wire.loadRows(); }) }"
                :readonly="!canEdit || isLocked"
                :placeholder="canEdit ? 'Masukkan nilai di sini, lalu tekan Enter' : 'Pilih sel yang bisa diedit untuk memasukkan nilai'"
                class="meal-formula-input flex-1 min-w-0 h-7 px-2.5 bg-transparent border border-transparent rounded text-slate-800 font-mono text-xs">

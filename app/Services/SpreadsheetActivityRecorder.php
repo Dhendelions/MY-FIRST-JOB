@@ -52,7 +52,10 @@ class SpreadsheetActivityRecorder
     /** Record workspace-level activities (membership, settings, sheets, etc.) */
     public function recordWorkspace(User $user, FisheriesGroup $group, string $action, mixed $old = null, mixed $new = null, array $details = []): SpreadsheetActivity
     {
-        $role = $group->getMemberRole($user->id) ?? 'admin';
+        // A batch Uang Makan save supplies the already-authorized role for
+        // every cell. Avoid querying the same membership for each row while
+        // retaining the lookup for all callers that do not provide it.
+        $role = $details['user_role'] ?? $group->getMemberRole($user->id) ?? 'admin';
         $details['user_role'] = $details['user_role'] ?? $role;
         $details['user_name'] = $details['user_name'] ?? $user->name;
 

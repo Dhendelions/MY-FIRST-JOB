@@ -334,6 +334,337 @@ class MealAllowanceWorkspace extends Component
         return true;
     }
 
+    /**
+     * Save a group of edited cells in one database transaction.
+     *
+     * The formula bar queues quick edits on the client and calls this method
+     * once.  Keeping the legacy saveCell method above is intentional: it is
+     * also used by existing integrations and gives the same validation and
+     * concurrency guarantees for a single cell.
+     *
+     * @param array<int, array{index: int, field: string, value: string, table_id: int, expected_version?: int|null}> $changes
+     * @return array{status: string, saved?: array<int, array<string, mixed>>, conflicts?: array<int, array<string, mixed>>}
+     */
+    public function saveCells(array $changes): array
+    {
+        if ($changes === []) {
+            return ['status' => 'success', 'saved' => []];
+        }
+
+        abort_if(count($changes) > 250, 422, 'Terlalu banyak perubahan dalam satu penyimpanan.');
+
+        $workspace = $this->workspaceRecord ?? $this->authorizeWorkspace();
+        if ($workspace->year?->isArchived()) {
+            $this->isLocked = true;
+            $this->dispatch('toast', message: 'Periode telah diarsipkan dan bersifat hanya baca.', type: 'error');
+
+            return ['status' => 'locked'];
+        }
+
+        $actor = Auth::user();
+        abort_unless($actor, 403);
+        $actorRole = $workspace->group?->getMemberRole($actor->id) ?? 'admin';
+
+        $prepared = [];
+        $seen = [];
+        foreach ($changes as $change) {
+            $index = $change['index'] ?? null;
+            $field = $change['field'] ?? null;
+            $tableId = $change['table_id'] ?? null;
+            $value = $change['value'] ?? null;
+
+            abort_unless(is_int($index) || ctype_digit((string) $index), 422, 'Baris Uang Makan tidak valid.');
+            abort_unless(is_string($field) && in_array($field, ['purchase_date', 'item_name', 'quantity_kg', 'price'], true), 422, 'Kolom Uang Makan tidak valid.');
+            abort_unless(is_int($tableId) || ctype_digit((string) $tableId), 422, 'Tabel Uang Makan tidak valid.');
+            abort_unless(is_string($value), 422, 'Nilai Uang Makan tidak valid.');
+
+            $index = (int) $index;
+            $tableId = (int) $tableId;
+            abort_unless($index >= 0 && $tableId > 0, 422, 'Baris Uang Makan tidak valid.');
+
+            $key = "{$tableId}:{$index}:{$field}";
+            abort_if(isset($seen[$key]), 422, 'Perubahan sel Uang Makan ganda tidak valid.');
+            $seen[$key] = true;
+
+            $value = trim($value);
+            $validationValue = $field === 'price' && $value !== ''
+                ? $this->normalizePrice($value)
+                : ($value === '' ? null : $value);
+            $rules = match ($field) {
+                'purchase_date' => ['nullable', 'string', 'max:50'],
+                'item_name' => ['nullable', 'string', 'max:255'],
+                'quantity_kg' => ['nullable', 'string', 'max:50'],
+                'price' => ['nullable', 'numeric', 'min:0'],
+            };
+            $validator = Validator::make(['value' => $validationValue], ['value' => $rules], [
+                'value.numeric' => 'Masukkan angka yang valid.',
+                'value.min' => 'Nilai tidak boleh negatif.',
+                'value.max' => 'Nilai melebihi panjang yang diizinkan.',
+            ]);
+            if ($validator->fails()) {
+                $this->addError('value', $validator->errors()->first('value'));
+
+                return ['status' => 'invalid'];
+            }
+
+            $expectedVersion = $change['expected_version'] ?? null;
+            abort_unless($expectedVersion === null || is_int($expectedVersion) || ctype_digit((string) $expectedVersion), 422, 'Versi perubahan Uang Makan tidak valid.');
+
+            $prepared[] = [
+                'key' => $key,
+                'index' => $index,
+                'field' => $field,
+                'table_id' => $tableId,
+                'expected_version' => $expectedVersion === null ? null : (int) $expectedVersion,
+                'new_value' => $field === 'price'
+                    ? ($validationValue === null ? null : number_format((float) $validationValue, 2, '.', ''))
+                    : ($value === '' ? null : $value),
+            ];
+        }
+
+        $result = DB::transaction(function () use ($workspace, $actor, $actorRole, $prepared): array {
+            $tableIds = array_values(array_unique(array_column($prepared, 'table_id')));
+            sort($tableIds);
+            $tables = MealAllowanceTable::query()
+                ->where('monthly_workspace_id', $workspace->id)
+                ->whereIn('id', $tableIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+            abort_unless($tables->count() === count($tableIds), 404);
+
+            $versionKeys = [];
+            $rowNumbersByTable = [];
+            foreach ($prepared as $change) {
+                $table = $tables->get($change['table_id']);
+                abort_unless($table && $change['index'] < $table->row_count, 404);
+                $versionKeys[$change['key']] = $this->versionCacheKey(
+                    $workspace->id,
+                    $change['table_id'],
+                    $change['index'],
+                    $change['field']
+                );
+                $rowNumbersByTable[$change['table_id']][] = $change['index'] + 1;
+            }
+
+            $versions = Cache::many(array_values($versionKeys));
+            $conflicts = [];
+            foreach ($prepared as $change) {
+                $currentVersion = (int) ($versions[$versionKeys[$change['key']]] ?? 0);
+                if ($change['expected_version'] !== null && $change['expected_version'] !== $currentVersion) {
+                    $conflicts[] = $change + ['current_version' => $currentVersion];
+                }
+            }
+            if ($conflicts !== []) {
+                return ['status' => 'conflict', 'conflicts' => $conflicts];
+            }
+
+            $entries = MealAllowanceEntry::query()
+                ->where('monthly_workspace_id', $workspace->id)
+                ->whereIn('meal_allowance_table_id', $tableIds)
+                ->where(function ($query) use ($rowNumbersByTable): void {
+                    foreach ($rowNumbersByTable as $tableId => $rowNumbers) {
+                        $query->orWhere(function ($tableQuery) use ($tableId, $rowNumbers): void {
+                            $tableQuery->where('meal_allowance_table_id', $tableId)
+                                ->whereIn('row_number', array_values(array_unique($rowNumbers)));
+                        });
+                    }
+                })
+                ->lockForUpdate()
+                ->get()
+                ->keyBy(fn (MealAllowanceEntry $entry) => "{$entry->meal_allowance_table_id}:{$entry->row_number}");
+
+            $rows = [];
+            foreach ($prepared as $change) {
+                $rowNumber = $change['index'] + 1;
+                $rowKey = "{$change['table_id']}:{$rowNumber}";
+                if (!isset($rows[$rowKey])) {
+                    $entry = $entries->get($rowKey);
+                    $rows[$rowKey] = [
+                        'id' => $entry?->id,
+                        'monthly_workspace_id' => $workspace->id,
+                        'meal_allowance_table_id' => $change['table_id'],
+                        'row_number' => $rowNumber,
+                        'purchase_date' => $entry?->purchase_date,
+                        'item_name' => $entry?->item_name,
+                        'quantity_kg' => $entry?->quantity_kg,
+                        'price' => $entry?->price === null ? null : (string) $entry->price,
+                    ];
+                }
+            }
+
+            $changed = [];
+            foreach ($prepared as $change) {
+                $rowKey = "{$change['table_id']}:" . ($change['index'] + 1);
+                $oldValue = $rows[$rowKey][$change['field']];
+                $oldValue = $oldValue === null ? null : (string) $oldValue;
+                $newValue = $change['new_value'] === null ? null : (string) $change['new_value'];
+                if ($oldValue === $newValue) {
+                    continue;
+                }
+
+                $rows[$rowKey][$change['field']] = $newValue;
+                $changed[] = $change + [
+                    'old_value' => $oldValue,
+                    'saved_value' => $newValue,
+                    'version' => (int) ($versions[$versionKeys[$change['key']]] ?? 0) + 1,
+                ];
+            }
+
+            $deleteIds = [];
+            $upserts = [];
+            $now = now();
+            foreach ($rows as $row) {
+                $isEmpty = $row['purchase_date'] === null
+                    && trim((string) $row['item_name']) === ''
+                    && $row['quantity_kg'] === null
+                    && $row['price'] === null;
+                if ($isEmpty) {
+                    if ($row['id'] !== null) {
+                        $deleteIds[] = $row['id'];
+                    }
+                    continue;
+                }
+
+                $upserts[] = [
+                    'monthly_workspace_id' => $row['monthly_workspace_id'],
+                    'meal_allowance_table_id' => $row['meal_allowance_table_id'],
+                    'row_number' => $row['row_number'],
+                    'purchase_date' => $row['purchase_date'],
+                    'item_name' => $row['item_name'],
+                    'quantity_kg' => $row['quantity_kg'],
+                    'price' => $row['price'],
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            if ($deleteIds !== []) {
+                DB::table('meal_allowance_entries')->whereIn('id', $deleteIds)->delete();
+            }
+            if ($upserts !== []) {
+                DB::table('meal_allowance_entries')->upsert(
+                    $upserts,
+                    ['meal_allowance_table_id', 'row_number'],
+                    ['monthly_workspace_id', 'purchase_date', 'item_name', 'quantity_kg', 'price', 'updated_at']
+                );
+            }
+
+            $versionUpdates = [];
+            foreach ($changed as $change) {
+                $versionUpdates[$versionKeys[$change['key']]] = $change['version'];
+                $this->recordActivity(
+                    $workspace,
+                    $actor,
+                    'meal_allowance_cell_changed',
+                    'Data Uang Makan baris ' . ($change['index'] + 1) . " ({$change['field']}) diperbarui.",
+                    $change['old_value'],
+                    $change['saved_value'],
+                    [
+                        'table_id' => $change['table_id'],
+                        'row_number' => $change['index'] + 1,
+                        'field' => $change['field'],
+                        'user_role' => $actorRole,
+                    ]
+                );
+            }
+            if ($versionUpdates !== []) {
+                Cache::putMany($versionUpdates, now()->addDays(7));
+            }
+
+            $totals = DB::table('meal_allowance_entries')
+                ->whereIn('meal_allowance_table_id', $tableIds)
+                ->groupBy('meal_allowance_table_id')
+                ->selectRaw('meal_allowance_table_id, COALESCE(SUM(price), 0) as total')
+                ->pluck('total', 'meal_allowance_table_id')
+                ->all();
+
+            $saved = array_map(static function (array $change) use ($totals): array {
+                $change['table_total'] = (float) ($totals[$change['table_id']] ?? 0);
+
+                return $change;
+            }, $changed);
+
+            return [
+                'status' => 'success',
+                'saved' => $saved,
+                'totals' => array_map(static fn ($total): float => (float) $total, $totals),
+            ];
+        });
+
+        if ($result['status'] === 'conflict') {
+            $firstConflict = $result['conflicts'][0];
+            $this->dispatch(
+                'meal-allowance-conflict',
+                tableId: $firstConflict['table_id'],
+                index: $firstConflict['index'],
+                field: $firstConflict['field'],
+                currentVersion: $firstConflict['current_version']
+            );
+
+            return $result;
+        }
+
+        $saved = $result['saved'] ?? [];
+        if ($saved === []) {
+            return ['status' => 'success', 'saved' => []];
+        }
+
+        // Query-builder upserts deliberately bypass model events, so invalidate
+        // analytics exactly once for the committed batch instead of once per cell.
+        \App\Services\CompanyAnalyticsService::invalidateCache($workspace->year_id);
+
+        foreach ($saved as $change) {
+            $tableIndex = collect($this->tables)->search(
+                fn (array $item) => (int) $item['id'] === (int) $change['table_id']
+            );
+            if ($tableIndex === false) {
+                continue;
+            }
+            $this->tables[$tableIndex]['rows'][$change['index']][$change['field']] = (string) ($change['saved_value'] ?? '');
+            $this->tables[$tableIndex]['total'] = (float) ($result['totals'][$change['table_id']] ?? 0);
+            $this->cellVersions[$change['key']] = (int) $change['version'];
+        }
+        if (isset($this->tables[0])) {
+            $this->rows = $this->tables[0]['rows'];
+            $this->total = (float) $this->tables[0]['total'];
+        }
+
+        foreach ($saved as $change) {
+            $savedValue = (string) ($change['saved_value'] ?? '');
+            $displayValue = $change['field'] === 'price' && $savedValue !== ''
+                ? 'Rp ' . number_format((float) $savedValue, 0, ',', '.')
+                : $savedValue;
+            $colLetters = ['purchase_date' => 'A', 'item_name' => 'B', 'quantity_kg' => 'C', 'price' => 'D'];
+            $tableTotal = (float) ($result['totals'][$change['table_id']] ?? 0);
+
+            \App\Support\RealtimeBroadcaster::afterResponse(new MealAllowanceUpdated(
+                workspaceId: $workspace->id,
+                tableId: (int) $change['table_id'],
+                action: 'cell_saved',
+                index: (int) $change['index'],
+                field: $change['field'],
+                coord: ($colLetters[$change['field']] ?? 'A') . ($change['index'] + 2),
+                value: $savedValue,
+                displayValue: $displayValue,
+                tableTotal: $tableTotal,
+                version: (int) $change['version'],
+                editor: MealAllowanceUpdated::editorFromUser($actor),
+                savedAt: now()->format('H:i:s'),
+            ));
+        }
+
+        $this->resetValidation();
+        $this->dispatch('refreshActivityHistory');
+        $this->dispatch('toast', message: 'Data Uang Makan tersimpan.', type: 'success');
+        // The browser updates just the saved cells below. Avoiding a full table
+        // render is important when a workspace contains many dynamic rows.
+        $this->skipRender();
+
+        return ['status' => 'success', 'saved' => $saved];
+    }
+
     public function deleteRow(int $index, int $tableId): void
     {
         abort_unless($index >= 0, 404);
