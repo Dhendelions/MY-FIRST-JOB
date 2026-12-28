@@ -109,22 +109,20 @@ class MealAllowanceWorkspace extends Component
 
         $this->loadRows();
         $newTableId = (int) ($this->tables[array_key_last($this->tables)]['id'] ?? $tableId);
-        rescue(function () use ($workspace, $newTableId): void {
-            broadcast(new MealAllowanceUpdated(
-                workspaceId: $workspace->id,
-                tableId: $newTableId,
-                action: 'row_added',
-                index: null,
-                field: null,
-                coord: null,
-                value: '',
-                displayValue: '',
-                tableTotal: (float) ($this->tables[array_key_last($this->tables)]['total'] ?? 0),
-                version: 1,
-                editor: MealAllowanceUpdated::editorFromUser(Auth::user()),
-                savedAt: now()->format('H:i:s'),
-            ))->toOthers();
-        }, report: false);
+        \App\Support\RealtimeBroadcaster::toOthers(new MealAllowanceUpdated(
+            workspaceId: $workspace->id,
+            tableId: $newTableId,
+            action: 'row_added',
+            index: null,
+            field: null,
+            coord: null,
+            value: '',
+            displayValue: '',
+            tableTotal: (float) ($this->tables[array_key_last($this->tables)]['total'] ?? 0),
+            version: 1,
+            editor: MealAllowanceUpdated::editorFromUser(Auth::user()),
+            savedAt: now()->format('H:i:s'),
+        ));
         $this->dispatch('toast', message: 'Tabel Uang Makan baru ditambahkan.', type: 'success');
     }
 
@@ -232,22 +230,20 @@ class MealAllowanceWorkspace extends Component
         $colLetters = ['purchase_date' => 'A', 'item_name' => 'B', 'quantity_kg' => 'C', 'price' => 'D'];
         $coord = ($colLetters[$field] ?? 'A') . ($index + 2);
 
-        rescue(function () use ($workspace, $table, $index, $field, $coord, $savedVal, $displayVal, $tableIndex, $nextVersion): void {
-            broadcast(new MealAllowanceUpdated(
-                workspaceId: $workspace->id,
-                tableId: $table->id,
-                action: 'cell_saved',
-                index: $index,
-                field: $field,
-                coord: $coord,
-                value: $savedVal,
-                displayValue: $displayVal,
-                tableTotal: (float) $this->tables[$tableIndex]['total'],
-                version: $nextVersion,
-                editor: MealAllowanceUpdated::editorFromUser(Auth::user()),
-                savedAt: now()->format('H:i:s'),
-            ))->toOthers();
-        }, report: false);
+        \App\Support\RealtimeBroadcaster::toOthers(new MealAllowanceUpdated(
+            workspaceId: $workspace->id,
+            tableId: $table->id,
+            action: 'cell_saved',
+            index: $index,
+            field: $field,
+            coord: $coord,
+            value: $savedVal,
+            displayValue: $displayVal,
+            tableTotal: (float) $this->tables[$tableIndex]['total'],
+            version: $nextVersion,
+            editor: MealAllowanceUpdated::editorFromUser(Auth::user()),
+            savedAt: now()->format('H:i:s'),
+        ));
 
         $this->resetValidation();
         $this->dispatch('toast', message: 'Data Uang Makan tersimpan.', type: 'success');

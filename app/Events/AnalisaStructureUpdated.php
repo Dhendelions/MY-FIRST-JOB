@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use App\Models\User;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PresenceChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
@@ -21,6 +22,15 @@ class AnalisaStructureUpdated implements ShouldBroadcastNow
         public array $editor,
         public string $savedAt,
     ) {
+    }
+
+    public static function editorFromUser(?User $user): array
+    {
+        return [
+            'id' => (int) ($user?->id ?? 0),
+            'name' => (string) ($user?->name ?? 'Pengguna'),
+            'role' => (string) ($user?->display_role ?? 'Tim'),
+        ];
     }
 
     public function broadcastOn(): array

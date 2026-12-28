@@ -587,6 +587,8 @@ class PayrollWorkspace extends Component
 
             $versions = [];
             $appliedChanges = [];
+            $versionMapKey = $this->payrollVersionMapCacheKey($period->id);
+            $versionMap = Cache::get($versionMapKey, []);
             foreach ($changes as $change) {
                 $collabKey = trim((string) ($change['collab_key'] ?? ''));
                 $nextVer = null;
@@ -595,26 +597,29 @@ class PayrollWorkspace extends Component
                     $nextVer = ((int) Cache::get($cacheKey, 0)) + 1;
                     Cache::put($cacheKey, $nextVer, now()->addDays(7));
                     $versions[$collabKey] = $nextVer;
+                    $versionMap[$collabKey] = $nextVer;
                 }
                 $appliedChanges[] = [
                     'collab_key' => $collabKey,
+                    'dom_sig' => (string) ($change['dom_sig'] ?? ''),
                     'type' => (string) ($change['type'] ?? ''),
                     'value' => $change['value'] ?? null,
                     'version' => $nextVer,
                 ];
             }
+            if ($versions !== []) {
+                Cache::put($versionMapKey, $versionMap, now()->addDays(7));
+            }
 
-            rescue(function () use ($period, $appliedChanges, $versions): void {
-                broadcast(new PayrollPeriodUpdated(
-                    periodId: $period->id,
-                    tab: $this->activeTab,
-                    action: 'batch_saved',
-                    appliedChanges: $appliedChanges,
-                    versions: $versions,
-                    editor: PayrollPeriodUpdated::editorFromUser(Auth::user()),
-                    savedAt: now()->format('H:i:s'),
-                ))->toOthers();
-            }, report: false);
+            \App\Support\RealtimeBroadcaster::toOthers(new PayrollPeriodUpdated(
+                periodId: $period->id,
+                tab: $this->activeTab,
+                action: 'batch_saved',
+                appliedChanges: $appliedChanges,
+                versions: $versions,
+                editor: PayrollPeriodUpdated::editorFromUser(Auth::user()),
+                savedAt: now()->format('H:i:s'),
+            ));
 
             $this->dispatch('payroll-saved', message: 'Perubahan tersimpan');
             return ['status' => 'ok', 'saved_count' => count($changes), 'versions' => $versions];
@@ -896,6 +901,7 @@ class PayrollWorkspace extends Component
             'batchesBySlot' => $batchesBySlot,
             'maxBoronganSlot' => $maxBoronganSlot,
             'isLocked' => $period->isLocked(),
+            'collabVersions' => Cache::get($this->payrollVersionMapCacheKey($period->id), []),
         ]);
     }
 
@@ -923,22 +929,25 @@ class PayrollWorkspace extends Component
 
     private function broadcastPayrollStructure(PayrollPeriod $period, string $action): void
     {
-        rescue(function () use ($period, $action): void {
-            broadcast(new PayrollPeriodUpdated(
-                periodId: $period->id,
-                tab: $this->activeTab,
-                action: $action,
-                appliedChanges: [],
-                versions: [],
-                editor: PayrollPeriodUpdated::editorFromUser(Auth::user()),
-                savedAt: now()->format('H:i:s'),
-            ))->toOthers();
-        }, report: false);
+        \App\Support\RealtimeBroadcaster::toOthers(new PayrollPeriodUpdated(
+            periodId: $period->id,
+            tab: $this->activeTab,
+            action: $action,
+            appliedChanges: [],
+            versions: [],
+            editor: PayrollPeriodUpdated::editorFromUser(Auth::user()),
+            savedAt: now()->format('H:i:s'),
+        ));
     }
 
     private function payrollVersionCacheKey(int $periodId, string $collabKey): string
     {
         return 'payroll_collab_ver:' . $periodId . ':' . sha1($collabKey);
+    }
+
+    private function payrollVersionMapCacheKey(int $periodId): string
+    {
+        return 'payroll_collab_ver_map:' . $periodId;
     }
 
     private function parseDecimalOrNull(mixed $val): ?float

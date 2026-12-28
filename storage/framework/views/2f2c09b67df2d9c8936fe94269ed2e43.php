@@ -1772,6 +1772,30 @@
         </div>
     </div>
 
+    <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(auth()->guard()->check()): ?>
+        <?php
+            $reverbConfig = [
+                'key' => (string) config('reverb.apps.apps.0.key', env('REVERB_APP_KEY', '')),
+                'host' => (string) config('reverb.apps.apps.0.options.host', env('REVERB_HOST', 'localhost')),
+                'port' => (int) config('reverb.apps.apps.0.options.port', env('REVERB_PORT', 8080)),
+                'scheme' => (string) config('reverb.apps.apps.0.options.scheme', env('REVERB_SCHEME', 'http')),
+                'authEndpoint' => url('/broadcasting/auth'),
+                'user' => [
+                    'id' => Auth::id(),
+                    'name' => Auth::user()?->name ?? 'Rekan Tim',
+                    'role' => Auth::user()?->role ?? 'admin',
+                    'display_role' => Auth::user()?->display_role ?? 'Admin',
+                ],
+            ];
+        ?>
+        <script>
+            window.__REVERB_CONFIG__ = <?php echo json_encode($reverbConfig, 15, 512) ?>;
+        </script>
+        <script src="<?php echo e(asset('js/vendor/pusher.min.js')); ?>?v=<?php echo e(filemtime(public_path('js/vendor/pusher.min.js'))); ?>"></script>
+        <script src="<?php echo e(asset('js/vendor/echo.iife.js')); ?>?v=<?php echo e(filemtime(public_path('js/vendor/echo.iife.js'))); ?>"></script>
+        <script src="<?php echo e(asset('js/realtime-collab.js')); ?>?v=<?php echo e(filemtime(public_path('js/realtime-collab.js'))); ?>"></script>
+    <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+
     <?php echo \Livewire\Mechanisms\FrontendAssets\FrontendAssets::scripts(); ?>
 
     <script src="<?php echo e(asset('js/spreadsheet-worksheet.js')); ?>?v=<?php echo e(filemtime(public_path('js/spreadsheet-worksheet.js'))); ?>"></script>

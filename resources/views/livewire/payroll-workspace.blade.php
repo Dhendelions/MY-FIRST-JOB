@@ -1,7 +1,9 @@
 <div class="payroll-workspace-root flex-1 flex flex-col min-h-0 min-w-0 bg-slate-100"
-     x-data="payrollWorkspaceController($wire, @js($isLocked))"
+     data-active-tab="{{ $activeTab }}"
+     x-data="payrollWorkspaceController($wire, @js($isLocked), @js($period->id), @js($activeTab), @js($collabVersions ?? []))"
      @payroll-saved.window="markSaved()"
      @payroll-save-error.window="markError($event.detail?.message || 'Gagal menyimpan')"
+     @payroll-conflict.window="handleConflict($event.detail)"
      @keydown.ctrl.s.prevent="flushPending(true)">
 
     <style>
@@ -145,6 +147,30 @@
         .sheet-freeze { position: sticky !important; z-index: 25 !important; background-clip: padding-box; }
         .excel-table thead .sheet-freeze { z-index: 50 !important; }
         .excel-table thead .sheet-letter.sheet-freeze { z-index: 55 !important; }
+        .is-remote-payroll-editing {
+            box-shadow: inset 0 0 0 2px #7c3aed !important;
+            background-color: rgba(245, 243, 255, 0.55) !important;
+            position: relative;
+        }
+        .is-remote-payroll-editing::after {
+            content: attr(data-remote-editor);
+            position: absolute;
+            top: 0;
+            right: 1px;
+            font-size: 9px;
+            line-height: 11px;
+            font-weight: 700;
+            color: #ffffff;
+            background-color: #7c3aed;
+            padding: 0 3px;
+            border-bottom-left-radius: 3px;
+            pointer-events: none;
+            max-width: 80px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            z-index: 30;
+        }
     </style>
 
     @php
@@ -206,6 +232,28 @@
             <span>Backup Spreadsheet</span>
         </a>
 
+        <!-- Real-Time Collaboration Status & Typing Indicator -->
+        <div x-show="remoteTypingSummary" x-cloak class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-medium shrink-0 max-w-[220px] truncate">
+            <span class="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse shrink-0"></span>
+            <span class="truncate" x-text="remoteTypingSummary"></span>
+        </div>
+
+        <div class="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] font-medium border shrink-0"
+             :class="{
+                'bg-sky-50 text-sky-700 border-sky-200/80': realtimeState === 'connected',
+                'bg-amber-50 text-amber-700 border-amber-200': realtimeState === 'connecting' || realtimeState === 'reconnecting',
+                'bg-slate-50 text-slate-500 border-slate-200': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
+             }"
+             :title="onlineMembers.length ? ('Online: ' + onlineMembers.map(m => m.name).join(', ')) : 'Status koneksi real-time'">
+            <span class="w-1.5 h-1.5 rounded-full shrink-0"
+                  :class="{
+                    'bg-sky-500': realtimeState === 'connected',
+                    'bg-amber-500 animate-pulse': realtimeState === 'connecting' || realtimeState === 'reconnecting',
+                    'bg-slate-400': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
+                  }"></span>
+            <span x-text="onlineMembers.length > 0 ? (onlineMembers.length + ' Online') : (realtimeState === 'connected' ? 'Live' : 'Offline')"></span>
+        </div>
+
         <!-- Auto-Save Indicator Pill (Memproses... -> Tersimpan) -->
         <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border shrink-0 transition-colors"
              :class="{
@@ -236,7 +284,9 @@
                 $absColCount = 2 + (count($cycleDates) * 5) + 9;
             @endphp
 
-            <div class="excel-sheet-wrap flex-1 rounded-lg shadow-xs">
+            <div class="excel-sheet-wrap flex-1 rounded-lg shadow-xs"
+                 @focusin="handleCollabFocusIn($event)"
+                 @focusout="handleCollabFocusOut($event)">
                 <table class="excel-table"
                        data-grid="absensi"
                        @focusin="onAbsFocus($event)"
@@ -511,7 +561,9 @@
                 $borExtraCols = $borTotalColCount - $borBaseColCount;
             @endphp
 
-            <div class="excel-sheet-wrap flex-1 rounded-lg shadow-xs">
+            <div class="excel-sheet-wrap flex-1 rounded-lg shadow-xs"
+                 @focusin="handleCollabFocusIn($event)"
+                 @focusout="handleCollabFocusOut($event)">
                 <table class="excel-table">
                     <colgroup>
                         <col style="width: 40px; min-width: 40px; max-width: 40px;">
@@ -901,7 +953,9 @@
                 $payrollExtraCols = $payrollTotalCols - 20;
             @endphp
 
-            <div class="excel-sheet-wrap flex-1 rounded-lg shadow-xs">
+            <div class="excel-sheet-wrap flex-1 rounded-lg shadow-xs"
+                 @focusin="handleCollabFocusIn($event)"
+                 @focusout="handleCollabFocusOut($event)">
                 <table class="excel-table">
                     <colgroup>
                         <col style="width: 40px; min-width: 40px; max-width: 40px;">
@@ -1505,7 +1559,9 @@
                 $thrTotalCols = 26;
                 $thrExtraCols = $thrTotalCols - 7;
             @endphp
-            <div class="excel-sheet-wrap flex-1 rounded-lg shadow-xs">
+            <div class="excel-sheet-wrap flex-1 rounded-lg shadow-xs"
+                 @focusin="handleCollabFocusIn($event)"
+                 @focusout="handleCollabFocusOut($event)">
                 <table class="excel-table">
                     <colgroup>
                         <col style="width: 40px; min-width: 40px; max-width: 40px;">
@@ -1684,7 +1740,7 @@
                         : "background-color: {$tabCfg['idle']}; color: {$tabCfg['text']}; border-color: {$tabCfg['active']};";
                 @endphp
                 <button type="button"
-                        @click="flushPending(true).then(() => $wire.switchTab('{{ $tabKey }}'))"
+                        @click="flushPending(true).then(() => switchCollabTab('{{ $tabKey }}'))"
                         style="{{ $tabStyle }}"
                         class="px-3 py-1 rounded-t-lg border font-medium transition-all flex items-center gap-1.5 whitespace-nowrap {{ $isCurrentTab ? 'shadow-2xs font-bold' : '' }}">
                     <span>{{ $tabCfg['label'] }}</span>
@@ -1887,15 +1943,286 @@
 
 @script
 <script>
-window.payrollWorkspaceController = function ($wire, isLocked) {
+window.payrollWorkspaceController = function ($wire, isLocked, periodId, initialTab, initialVersions) {
     return {
         isLocked: !!isLocked,
+        periodId: Number(periodId || 0),
+        activeTab: String(initialTab || 'absensi'),
         saveState: 'saved',
         saveLabel: 'Tersimpan',
         activeCoord: 'A1',
         activeFormula: '',
         pendingMap: {},
         debounceTimer: null,
+        cellVersions: Object.assign({}, initialVersions || {}),
+        activeDomSig: null,
+        activeCollabKey: null,
+        activeFocusEl: null,
+        collabChannel: null,
+        collabUnsubStatus: null,
+        realtimeState: 'idle',
+        onlineMembers: [],
+        remoteEditors: {},
+        remoteTypingSummary: '',
+        typingClearTimer: null,
+        pendingRemoteRefresh: false,
+
+        init() {
+            if (window.DadhenRealtime && this.periodId) {
+                this.collabUnsubStatus = window.DadhenRealtime.onStatusChange((state) => {
+                    this.realtimeState = state;
+                });
+                this.collabChannel = window.DadhenRealtime.join('payroll.period.' + this.periodId, {
+                    onHere: (members) => {
+                        this.onlineMembers = members || [];
+                    },
+                    onJoining: (member, members) => {
+                        this.onlineMembers = members || [];
+                        if (member && Number(member.id) !== Number(window.DadhenRealtime.getCurrentUser().id)) {
+                            window.DadhenRealtime.notify(member.name + ' bergabung ke Payroll', 'info', 'pay-join:' + member.id, 3000);
+                        }
+                    },
+                    onLeaving: (member, members) => {
+                        this.onlineMembers = members || [];
+                        if (member) {
+                            Object.keys(this.remoteEditors).forEach((sig) => {
+                                if (Number(this.remoteEditors[sig]?.userId) === Number(member.id)) {
+                                    this.clearRemoteHighlight(sig);
+                                }
+                            });
+                        }
+                    },
+                    onError: () => {
+                        this.realtimeState = 'unavailable';
+                    },
+                    whispers: {
+                        'cell-focus': (payload) => {
+                            if (!payload || !payload.dom_sig || payload.tab !== this.currentTab()) return;
+                            this.clearRemoteForTabId(payload.tab_id, payload.dom_sig);
+                            this.setRemoteHighlight(payload.dom_sig, payload);
+                        },
+                        'cell-typing': (payload) => {
+                            if (!payload) return;
+                            const editorName = payload.user_name || 'Owner';
+                            const label = payload.coord || (payload.tab ? payload.tab.toUpperCase() : 'Payroll');
+                            this.remoteTypingSummary = editorName + ' sedang mengetik (' + label + ')...';
+                            if (this.typingClearTimer) clearTimeout(this.typingClearTimer);
+                            this.typingClearTimer = setTimeout(() => { this.remoteTypingSummary = ''; }, 3000);
+
+                            window.DadhenRealtime.notify(
+                                editorName + ' sedang mengedit ' + label,
+                                'info',
+                                'pay-typing:' + (payload.user_id || editorName) + ':' + (payload.dom_sig || label),
+                                4500
+                            );
+
+                            if (payload.tab !== this.currentTab() || !payload.dom_sig) return;
+                            this.clearRemoteForTabId(payload.tab_id, payload.dom_sig);
+                            this.setRemoteHighlight(payload.dom_sig, payload);
+
+                            const targetEl = this.findElementByDomSig(payload.dom_sig);
+                            if (targetEl && document.activeElement !== targetEl && this.activeDomSig !== payload.dom_sig) {
+                                targetEl.value = payload.value !== undefined && payload.value !== null ? String(payload.value) : '';
+                            }
+                        },
+                        'cell-blur': (payload) => {
+                            if (!payload || !payload.dom_sig) return;
+                            this.clearRemoteHighlight(payload.dom_sig);
+                            if (this.typingClearTimer) clearTimeout(this.typingClearTimer);
+                            this.remoteTypingSummary = '';
+                        },
+                    },
+                    events: {
+                        '.PayrollPeriodUpdated': (payload) => {
+                            if (!payload || Number(payload.period_id) !== Number(this.periodId)) return;
+                            const editorName = payload.editor?.name || 'Owner';
+                            this.remoteTypingSummary = '';
+
+                            if (payload.versions && typeof payload.versions === 'object') {
+                                Object.entries(payload.versions).forEach(([k, ver]) => {
+                                    if (this.activeCollabKey === k || this.pendingMap[k]) {
+                                        window.DadhenRealtime.notify(
+                                            'Perhatian: Sel ini baru disimpan oleh ' + editorName + '. Menyimpan edit Anda akan dicegah jika berbenturan.',
+                                            'warning',
+                                            'pay-concurrent:' + k,
+                                            2500
+                                        );
+                                    } else {
+                                        this.cellVersions[k] = Number(ver || 0);
+                                    }
+                                });
+                            }
+
+                            let touchedActiveCell = false;
+                            if (Array.isArray(payload.applied_changes)) {
+                                payload.applied_changes.forEach((ch) => {
+                                    if (ch.dom_sig) {
+                                        this.clearRemoteHighlight(ch.dom_sig);
+                                    }
+                                    if (this.activeCollabKey === ch.collab_key || (ch.dom_sig && this.activeDomSig === ch.dom_sig)) {
+                                        touchedActiveCell = true;
+                                        return;
+                                    }
+                                    if (payload.tab === this.currentTab() && ch.dom_sig) {
+                                        const el = this.findElementByDomSig(ch.dom_sig);
+                                        if (el && document.activeElement !== el) {
+                                            el.value = ch.value !== undefined && ch.value !== null ? String(ch.value) : '';
+                                        }
+                                    }
+                                });
+                            }
+
+                            const actionLabel = payload.action === 'batch_saved'
+                                ? 'memperbarui data ' + String(payload.tab || 'Payroll').toUpperCase()
+                                : 'memperbarui struktur Payroll';
+                            window.DadhenRealtime.notify(
+                                editorName + ' ' + actionLabel + ' (' + (payload.saved_at || '') + ')',
+                                'success',
+                                'pay-saved:' + (payload.editor?.id || editorName) + ':' + (payload.saved_at || ''),
+                                1500
+                            );
+
+                            if (!touchedActiveCell && !this.activeFocusEl && Object.keys(this.pendingMap).length === 0) {
+                                $wire.$refresh();
+                            } else {
+                                this.pendingRemoteRefresh = true;
+                            }
+                        },
+                    },
+                });
+            }
+        },
+
+        destroy() {
+            if (this.typingClearTimer) clearTimeout(this.typingClearTimer);
+            if (this.collabUnsubStatus) this.collabUnsubStatus();
+            this.collabChannel?.leave();
+            this.collabChannel = null;
+        },
+
+        currentTab() {
+            return this.$el?.dataset?.activeTab || this.activeTab || 'absensi';
+        },
+
+        switchCollabTab(tabKey) {
+            this.activeTab = tabKey;
+            this.remoteEditors = {};
+            this.activeDomSig = null;
+            this.activeCollabKey = null;
+            this.activeFocusEl = null;
+            return $wire.switchTab(tabKey);
+        },
+
+        resolveDomSig(el) {
+            if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'SELECT')) return '';
+            const tr = el.closest('tr');
+            const td = el.closest('td, th');
+            const table = el.closest('table');
+            const tbody = el.closest('tbody, tfoot, thead');
+            if (!tr || !td || !table || !tbody) return '';
+            const section = tbody.tagName.toLowerCase();
+            const trIdx = Array.prototype.indexOf.call(tbody.children, tr);
+            const tdIdx = Array.prototype.indexOf.call(tr.children, td);
+            return this.currentTab() + ':' + section + ':' + trIdx + ':' + tdIdx;
+        },
+
+        findElementByDomSig(sig) {
+            if (!sig) return null;
+            const parts = String(sig).split(':');
+            if (parts.length !== 4 || parts[0] !== this.currentTab()) return null;
+            const section = parts[1];
+            const trIdx = parseInt(parts[2], 10);
+            const tdIdx = parseInt(parts[3], 10);
+            const table = this.$el?.querySelector('.excel-sheet-wrap table');
+            if (!table) return null;
+            const container = table.querySelector(section);
+            if (!container || !container.children[trIdx]) return null;
+            const cell = container.children[trIdx].children[tdIdx];
+            if (!cell) return null;
+            return cell.querySelector('input, select');
+        },
+
+        handleCollabFocusIn(event) {
+            const el = event.target;
+            if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'SELECT')) return;
+            const sig = this.resolveDomSig(el);
+            this.activeFocusEl = el;
+            this.activeDomSig = sig;
+
+            if (sig && this.remoteEditors[sig] && window.DadhenRealtime) {
+                window.DadhenRealtime.notify(
+                    this.remoteEditors[sig].userName + ' sedang mengedit sel ini saat ini.',
+                    'warning',
+                    'pay-busy:' + sig,
+                    3000
+                );
+            }
+            if (sig) {
+                this.collabChannel?.whisper('cell-focus', {
+                    tab: this.currentTab(),
+                    dom_sig: sig,
+                    coord: this.activeCoord || this.currentTab().toUpperCase(),
+                });
+            }
+        },
+
+        handleCollabFocusOut(event) {
+            const sig = this.activeDomSig;
+            this.activeFocusEl = null;
+            this.activeDomSig = null;
+            this.activeCollabKey = null;
+            if (sig) {
+                this.collabChannel?.whisper('cell-blur', { tab: this.currentTab(), dom_sig: sig });
+            }
+            if (this.pendingRemoteRefresh && Object.keys(this.pendingMap).length === 0) {
+                this.pendingRemoteRefresh = false;
+                $wire.$refresh();
+            }
+        },
+
+        setRemoteHighlight(sig, payload) {
+            this.remoteEditors[sig] = {
+                tabId: payload.tab_id,
+                userId: payload.user_id,
+                userName: payload.user_name || 'Owner',
+            };
+            const el = this.findElementByDomSig(sig);
+            const td = el ? el.closest('td') : null;
+            if (td) {
+                td.classList.add('is-remote-payroll-editing');
+                td.setAttribute('data-remote-editor', payload.user_name || 'Owner');
+            }
+        },
+
+        clearRemoteForTabId(tabId, keepSig) {
+            Object.keys(this.remoteEditors).forEach((sig) => {
+                if (sig !== keepSig && this.remoteEditors[sig]?.tabId === tabId) {
+                    this.clearRemoteHighlight(sig);
+                }
+            });
+        },
+
+        clearRemoteHighlight(sig) {
+            delete this.remoteEditors[sig];
+            const el = this.findElementByDomSig(sig);
+            const td = el ? el.closest('td') : null;
+            if (td) {
+                td.classList.remove('is-remote-payroll-editing');
+                td.removeAttribute('data-remote-editor');
+            }
+        },
+
+        handleConflict(detail) {
+            this.saveState = 'error';
+            this.saveLabel = 'Konflik disinkronkan';
+            if (detail && detail.collabKey && detail.currentVersion !== undefined) {
+                this.cellVersions[detail.collabKey] = Number(detail.currentVersion || 0);
+            }
+            this.activeFocusEl = null;
+            this.activeCollabKey = null;
+            this.pendingMap = {};
+            $wire.$refresh();
+        },
 
         setFormulaBar(coord, formulaOrValue) {
             this.activeCoord = coord || 'A1';
@@ -1938,11 +2265,27 @@ window.payrollWorkspaceController = function ($wire, isLocked) {
 
         queueChange(payload, key, immediate = false) {
             if (this.isLocked) return;
-            this.pendingMap[key] = payload;
+            const enriched = Object.assign({}, payload, {
+                collab_key: key,
+                dom_sig: this.activeDomSig || '',
+                expected_version: Number(this.cellVersions[key] || 0),
+            });
+            this.activeCollabKey = key;
+            this.pendingMap[key] = enriched;
             this.saveState = 'dirty';
             this.saveLabel = 'Memproses...';
             if (payload && payload.value !== undefined) {
                 this.activeFormula = String(payload.value ?? '');
+            }
+
+            if (this.collabChannel && this.activeDomSig) {
+                this.collabChannel.whisperDebounced('pay:' + this.activeDomSig, 'cell-typing', {
+                    tab: this.currentTab(),
+                    dom_sig: this.activeDomSig,
+                    collab_key: key,
+                    coord: this.activeCoord || this.currentTab().toUpperCase(),
+                    value: payload.value ?? '',
+                }, 140);
             }
 
             if (this.debounceTimer) clearTimeout(this.debounceTimer);
@@ -1967,6 +2310,13 @@ window.payrollWorkspaceController = function ($wire, isLocked) {
 
             try {
                 const res = await $wire.saveBatch(entries);
+                if (res && res.versions && typeof res.versions === 'object') {
+                    Object.assign(this.cellVersions, res.versions);
+                }
+                if (res && res.status === 'conflict') {
+                    this.markError('Konflik data disinkronkan');
+                    return false;
+                }
                 if (res && res.status === 'error') {
                     this.markError(res.message);
                     return false;

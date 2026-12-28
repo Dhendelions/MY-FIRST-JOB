@@ -1,0 +1,46 @@
+<?php
+
+namespace App\Support;
+
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Testing\Fakes\EventFake;
+
+class RealtimeBroadcaster
+{
+    public static function toOthers(object $event): void
+    {
+        if (Event::getFacadeRoot() instanceof EventFake) {
+            broadcast($event)->toOthers();
+            return;
+        }
+
+        if (config('broadcasting.default') === 'reverb') {
+            $host = (string) config('broadcasting.connections.reverb.options.host', '127.0.0.1');
+            $port = (int) config('broadcasting.connections.reverb.options.port', 8080);
+
+            if (in_array(strtolower($host), ['localhost', '127.0.0.1', '::1'], true)) {
+                $cacheKey = "reverb_loopback_up:{$port}";
+                $cached = Cache::get($cacheKey);
+                if ($cached === false) {
+                    return;
+                }
+                if ($cached === null) {
+                    $errno = 0;
+                    $errstr = '';
+                    $fp = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.05);
+                    if (!$fp) {
+                        Cache::put($cacheKey, false, now()->addSeconds(3));
+                        return;
+                    }
+                    fclose($fp);
+                    Cache::put($cacheKey, true, now()->addSeconds(2));
+                }
+            }
+        }
+
+        rescue(static function () use ($event): void {
+            broadcast($event)->toOthers();
+        }, report: false);
+    }
+}

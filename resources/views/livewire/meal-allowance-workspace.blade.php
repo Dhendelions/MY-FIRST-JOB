@@ -1,16 +1,218 @@
 <div class="meal-allowance-workspace-root spreadsheet-surface relative flex-1 flex flex-col min-h-0 min-w-0 bg-white"
+     @meal-allowance-conflict.window="handleConflict($event.detail)"
      x-data="{
         isLocked: @js($isLocked),
+        workspaceId: @js($monthlyWorkspaceId),
+        cellVersions: @js($cellVersions ?? []),
         activeCoord: 'A1',
         activeValue: 'TANGGAL',
         originalValue: 'TANGGAL',
         selectedIndex: null,
         selectedField: null,
         selectedTableId: null,
+        selectedExpectedVersion: null,
+        isFormulaFocused: false,
         canEdit: false,
         saveState: 'saved',
         saveMessage: '',
         savePromise: null,
+        collabChannel: null,
+        collabUnsubStatus: null,
+        realtimeState: 'idle',
+        onlineMembers: [],
+        remoteEditors: {},
+        remoteTypingSummary: '',
+        typingClearTimer: null,
+        pendingRemoteRefresh: false,
+        init() {
+            if (window.DadhenRealtime && this.workspaceId) {
+                this.collabUnsubStatus = window.DadhenRealtime.onStatusChange((state) => {
+                    this.realtimeState = state;
+                });
+                this.collabChannel = window.DadhenRealtime.join('meal-allowance.workspace.' + this.workspaceId, {
+                    onHere: (members) => {
+                        this.onlineMembers = members || [];
+                    },
+                    onJoining: (member, members) => {
+                        this.onlineMembers = members || [];
+                        if (member && Number(member.id) !== Number(window.DadhenRealtime.getCurrentUser().id)) {
+                            window.DadhenRealtime.notify(member.name + ' bergabung ke Uang Makan', 'info', 'meal-join:' + member.id, 3000);
+                        }
+                    },
+                    onLeaving: (member, members) => {
+                        this.onlineMembers = members || [];
+                        if (member) {
+                            Object.keys(this.remoteEditors).forEach((k) => {
+                                if (Number(this.remoteEditors[k]?.userId) === Number(member.id)) {
+                                    this.clearRemoteHighlight(k);
+                                }
+                            });
+                        }
+                    },
+                    onError: () => {
+                        this.realtimeState = 'unavailable';
+                    },
+                    whispers: {
+                        'cell-focus': (payload) => {
+                            if (!payload || !payload.coord || !payload.table_id) return;
+                            const key = payload.table_id + ':' + payload.coord;
+                            this.clearRemoteForTabId(payload.tab_id, key);
+                            this.setRemoteHighlight(payload.table_id, payload.coord, payload);
+                        },
+                        'cell-typing': (payload) => {
+                            if (!payload || !payload.coord || !payload.table_id) return;
+                            const key = payload.table_id + ':' + payload.coord;
+                            const editorName = payload.user_name || 'Rekan Tim';
+                            this.clearRemoteForTabId(payload.tab_id, key);
+                            this.setRemoteHighlight(payload.table_id, payload.coord, payload);
+
+                            this.remoteTypingSummary = editorName + ' sedang mengetik di ' + payload.coord + '...';
+                            if (this.typingClearTimer) clearTimeout(this.typingClearTimer);
+                            this.typingClearTimer = setTimeout(() => { this.remoteTypingSummary = ''; }, 3000);
+
+                            if (!(this.isFormulaFocused && Number(this.selectedTableId) === Number(payload.table_id) && this.activeCoord === payload.coord)) {
+                                const td = this.findCellTd(payload.table_id, payload.coord);
+                                if (td) td.textContent = String(payload.value ?? '');
+                            }
+                            window.DadhenRealtime.notify(
+                                editorName + ' sedang mengedit sel ' + payload.coord + ' (Uang Makan)',
+                                'info',
+                                'meal-typing:' + (payload.user_id || editorName) + ':' + key,
+                                4500
+                            );
+                        },
+                        'cell-blur': (payload) => {
+                            if (!payload || !payload.coord || !payload.table_id) return;
+                            this.clearRemoteHighlight(payload.table_id + ':' + payload.coord);
+                            if (this.typingClearTimer) clearTimeout(this.typingClearTimer);
+                            this.remoteTypingSummary = '';
+                        },
+                    },
+                    events: {
+                        '.MealAllowanceUpdated': (payload) => {
+                            if (!payload || Number(payload.workspace_id) !== Number(this.workspaceId)) return;
+                            const editorName = payload.editor?.name || 'Rekan Tim';
+                            this.remoteTypingSummary = '';
+
+                            if (payload.action === 'row_added') {
+                                window.DadhenRealtime.notify(editorName + ' menambahkan baris tabel Uang Makan', 'info', 'meal-row:' + payload.table_id, 2000);
+                                if (!this.isFormulaFocused) {
+                                    $wire.loadRows();
+                                } else {
+                                    this.pendingRemoteRefresh = true;
+                                }
+                                return;
+                            }
+
+                            const verKey = payload.table_id + ':' + payload.index + ':' + payload.field;
+                            const editingSameCell = this.isFormulaFocused
+                                && Number(this.selectedTableId) === Number(payload.table_id)
+                                && Number(this.selectedIndex) === Number(payload.index)
+                                && this.selectedField === payload.field;
+
+                            this.clearRemoteHighlight(payload.table_id + ':' + payload.coord);
+
+                            if (editingSameCell) {
+                                window.DadhenRealtime.notify(
+                                    'Perhatian: Sel ' + payload.coord + ' baru disimpan oleh ' + editorName + '. Menyimpan edit Anda akan dicegah jika berbenturan.',
+                                    'warning',
+                                    'meal-concurrent:' + verKey,
+                                    2500
+                                );
+                                return;
+                            }
+
+                            this.cellVersions[verKey] = Number(payload.version || 0);
+                            const td = this.findCellTd(payload.table_id, payload.coord);
+                            if (td) {
+                                td.textContent = String(payload.display_value ?? payload.value ?? '');
+                            }
+                            const totalTd = this.findTotalTd(payload.table_id);
+                            if (totalTd) {
+                                totalTd.textContent = 'Rp ' + new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Number(payload.table_total || 0));
+                            }
+                            window.DadhenRealtime.notify(
+                                editorName + ' menyimpan sel ' + (payload.coord || '') + ' (' + (payload.saved_at || '') + ')',
+                                'success',
+                                'meal-saved:' + verKey + ':' + payload.version,
+                                1500
+                            );
+                            if (!this.isFormulaFocused && !this.savePromise) {
+                                $wire.loadRows();
+                            } else {
+                                this.pendingRemoteRefresh = true;
+                            }
+                        },
+                    },
+                });
+            }
+        },
+        destroy() {
+            if (this.typingClearTimer) clearTimeout(this.typingClearTimer);
+            if (this.collabUnsubStatus) this.collabUnsubStatus();
+            this.collabChannel?.leave();
+            this.collabChannel = null;
+        },
+        findCellTd(tableId, coord) {
+            return document.querySelector('[data-meal-table-id=\'' + tableId + '\'][data-meal-coordinate=\'' + coord + '\']');
+        },
+        findTotalTd(tableId) {
+            return document.querySelector('[data-meal-total-id=\'' + tableId + '\']');
+        },
+        setRemoteHighlight(tableId, coord, payload) {
+            const key = tableId + ':' + coord;
+            this.remoteEditors[key] = {
+                tabId: payload.tab_id,
+                userId: payload.user_id,
+                userName: payload.user_name || 'Rekan Tim',
+            };
+            const td = this.findCellTd(tableId, coord);
+            if (td) {
+                td.classList.add('is-meal-remote-editing');
+                td.setAttribute('data-remote-editor', payload.user_name || 'Rekan Tim');
+            }
+        },
+        clearRemoteForTabId(tabId, keepKey) {
+            Object.keys(this.remoteEditors).forEach((k) => {
+                if (k !== keepKey && this.remoteEditors[k]?.tabId === tabId) {
+                    this.clearRemoteHighlight(k);
+                }
+            });
+        },
+        clearRemoteHighlight(key) {
+            delete this.remoteEditors[key];
+            const parts = String(key).split(':');
+            if (parts.length !== 2) return;
+            const td = this.findCellTd(parts[0], parts[1]);
+            if (td) {
+                td.classList.remove('is-meal-remote-editing');
+                td.removeAttribute('data-remote-editor');
+            }
+        },
+        handleFormulaInput() {
+            if (!this.canEdit || !this.collabChannel || this.selectedIndex === null || !this.selectedField || !this.selectedTableId) return;
+            this.collabChannel.whisperDebounced('meal:' + this.selectedTableId + ':' + this.activeCoord, 'cell-typing', {
+                table_id: this.selectedTableId,
+                coord: this.activeCoord,
+                index: this.selectedIndex,
+                field: this.selectedField,
+                value: this.activeValue,
+            }, 140);
+        },
+        handleConflict(detail) {
+            this.saveState = 'error';
+            this.saveMessage = 'Konflik edit: sel baru saja diubah pengguna lain. Nilai terbaru telah dimuat.';
+            if (detail && detail.tableId && detail.index !== undefined && detail.field) {
+                const verKey = detail.tableId + ':' + detail.index + ':' + detail.field;
+                this.cellVersions[verKey] = Number(detail.currentVersion || 0);
+                this.selectedExpectedVersion = this.cellVersions[verKey];
+            }
+            const td = this.findCellTd(this.selectedTableId, this.activeCoord);
+            if (td) {
+                this.activeValue = String(td.textContent || '').trim();
+                this.originalValue = this.activeValue;
+            }
+        },
         selectCell(coord, field, value, index, tableId, cell) {
             document.querySelectorAll('.meal-cell.is-selected').forEach(selected => selected.classList.remove('is-selected'));
             if (cell) cell.classList.add('is-selected');
@@ -18,6 +220,19 @@
             this.selectedField = field;
             this.selectedIndex = index;
             this.selectedTableId = tableId;
+            if (field && index !== null && tableId) {
+                const verKey = tableId + ':' + index + ':' + field;
+                const serverVer = ($wire.cellVersions && $wire.cellVersions[verKey] !== undefined) ? $wire.cellVersions[verKey] : (this.cellVersions[verKey] ?? 0);
+                this.cellVersions[verKey] = Number(serverVer || 0);
+                this.selectedExpectedVersion = this.cellVersions[verKey];
+                const remote = this.remoteEditors[tableId + ':' + coord];
+                if (remote && window.DadhenRealtime) {
+                    window.DadhenRealtime.notify(remote.userName + ' sedang mengedit sel ' + coord + ' saat ini.', 'warning', 'meal-busy:' + tableId + ':' + coord, 3000);
+                }
+                this.collabChannel?.whisper('cell-focus', { table_id: tableId, coord: coord, index: index, field: field });
+            } else {
+                this.selectedExpectedVersion = null;
+            }
             let displayValue = value ?? '';
             if (field === 'price' && displayValue !== '') {
                 displayValue = 'Rp ' + new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(Number(displayValue) || 0);
@@ -37,18 +252,25 @@
             const field = this.selectedField;
             const tableId = this.selectedTableId;
             const coord = this.activeCoord;
+            const expectedVersion = this.selectedExpectedVersion;
             this.saveState = 'saving';
             this.saveMessage = '';
             this.savePromise = (async () => {
                 try {
-                    const saved = await $wire.saveCell(index, field, value, tableId);
+                    const saved = await $wire.saveCell(index, field, value, tableId, expectedVersion);
                     if (saved === false) {
                         this.saveState = 'error';
-                        this.saveMessage = 'Data gagal disimpan. Periksa kembali nilainya.';
+                        if (!this.saveMessage) {
+                            this.saveMessage = 'Data gagal disimpan. Periksa kembali nilainya.';
+                        }
                         return false;
                     }
+                    const verKey = tableId + ':' + index + ':' + field;
+                    this.cellVersions[verKey] = Number(($wire.cellVersions && $wire.cellVersions[verKey]) || ((expectedVersion || 0) + 1));
+                    this.selectedExpectedVersion = this.cellVersions[verKey];
                     if (this.activeCoord === coord) this.originalValue = value;
                     this.saveState = 'saved';
+                    this.collabChannel?.whisper('cell-blur', { table_id: tableId, coord: coord });
                     return true;
                 } catch (error) {
                     this.saveState = 'error';
@@ -198,6 +420,31 @@
             z-index: 22;
             box-shadow: inset 0 0 0 2px #0284c7;
         }
+        .meal-sheet-table .meal-cell.is-meal-remote-editing {
+            z-index: 21;
+            box-shadow: inset 0 0 0 2px #7c3aed !important;
+            background: rgba(245, 243, 255, 0.72) !important;
+            position: relative;
+        }
+        .meal-sheet-table .meal-cell.is-meal-remote-editing::after {
+            content: attr(data-remote-editor);
+            position: absolute;
+            top: 0;
+            right: 2px;
+            font-size: 9px;
+            line-height: 12px;
+            font-weight: 700;
+            color: #ffffff;
+            background-color: #7c3aed;
+            padding: 0 4px;
+            border-bottom-left-radius: 4px;
+            pointer-events: none;
+            max-width: 90px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            z-index: 30;
+        }
         .meal-sheet-table .meal-cell.is-selected:not(.meal-frozen) { position: relative; }
         .meal-sheet-table .meal-frozen {
             position: sticky;
@@ -300,11 +547,34 @@
         <input type="text"
                x-ref="formulaBar"
                x-model="activeValue"
+               @focus="isFormulaFocused = true"
+               @input="handleFormulaInput()"
                @keydown.enter.prevent="saveActiveCell()"
-               @blur="saveActiveCell()"
+               @blur="isFormulaFocused = false; saveActiveCell().then(() => { if (pendingRemoteRefresh) { pendingRemoteRefresh = false; $wire.loadRows(); } })"
                :readonly="!canEdit || isLocked"
                :placeholder="canEdit ? 'Masukkan nilai di sini, lalu tekan Enter' : 'Pilih sel yang bisa diedit untuk memasukkan nilai'"
                class="meal-formula-input flex-1 min-w-0 h-7 px-2.5 bg-transparent border border-transparent rounded text-slate-800 font-mono text-xs">
+
+        <div x-show="remoteTypingSummary" x-cloak class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-medium shrink-0 max-w-[220px] truncate">
+            <span class="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse shrink-0"></span>
+            <span class="truncate" x-text="remoteTypingSummary"></span>
+        </div>
+
+        <div class="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-full text-[11px] font-medium border shrink-0"
+             :class="{
+                'bg-sky-50 text-sky-700 border-sky-200/80': realtimeState === 'connected',
+                'bg-amber-50 text-amber-700 border-amber-200': realtimeState === 'connecting' || realtimeState === 'reconnecting',
+                'bg-slate-50 text-slate-500 border-slate-200': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
+             }"
+             :title="onlineMembers.length ? ('Online: ' + onlineMembers.map(m => m.name).join(', ')) : 'Status koneksi real-time'">
+            <span class="w-1.5 h-1.5 rounded-full shrink-0"
+                  :class="{
+                    'bg-sky-500': realtimeState === 'connected',
+                    'bg-amber-500 animate-pulse': realtimeState === 'connecting' || realtimeState === 'reconnecting',
+                    'bg-slate-400': realtimeState !== 'connected' && realtimeState !== 'connecting' && realtimeState !== 'reconnecting'
+                  }"></span>
+            <span x-text="onlineMembers.length > 0 ? (onlineMembers.length + ' Online') : (realtimeState === 'connected' ? 'Live' : 'Offline')"></span>
+        </div>
 
         <a href="{{ route('company.workspace', [$workspaceYear, $workspaceMonth]) }}"
            @click.prevent="navigateTo($el.href)"
@@ -410,6 +680,7 @@
                                         <td wire:key="meal-cell-{{ $table['id'] }}-{{ $coord }}"
                                             @click="selectCell('{{ $coord }}', @js($field), @js($value), @js($field ? $index : null), {{ $table['id'] }}, $el)"
                                             class="meal-cell {{ $field ? 'meal-core-cell' : 'meal-empty' }} {{ $letter === 'A' ? 'meal-frozen' : '' }}"
+                                            data-meal-table-id="{{ $table['id'] }}"
                                             data-meal-coordinate="{{ $coord }}"
                                             title="{{ $field ? 'Klik sel, lalu edit melalui formula bar' : '' }}"
                                             style="width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;min-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;max-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;text-align:{{ in_array($letter, ['C','D'], true) ? 'right' : 'left' }}">
@@ -442,6 +713,7 @@
                                         </td>
                                     @else
                                         <td @click="selectCell('{{ $coord }}', null, @js($totalValue), null, {{ $table['id'] }}, $el)"
+                                            @if($letter === 'D') data-meal-total-id="{{ $table['id'] }}" @endif
                                             class="meal-cell {{ in_array($letter, ['A', 'B', 'C', 'D'], true) ? 'meal-total-main' : 'meal-empty' }} {{ $letter === 'A' ? 'meal-frozen' : '' }} {{ $totalClass }}"
                                             style="width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;min-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;max-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px">
                                             {{ $totalValue }}

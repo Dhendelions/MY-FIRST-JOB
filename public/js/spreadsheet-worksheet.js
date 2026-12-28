@@ -703,7 +703,8 @@ window.spreadsheetWorksheet = function($wire) {
                         this.clearRemoteCursorCoord(coord, false);
                         this.remoteTypingSummary = '';
 
-                        if (this.editingCell === coord) {
+                        const editingThisCoord = this.editingCell === coord || (this.isFormulaBarFocused && this.selectedCell === coord);
+                        if (editingThisCoord) {
                             window.DadhenRealtime.notify(
                                 'Perhatian: Sel ' + coord + ' baru disimpan oleh ' + editorName + '. Menyimpan edit Anda akan dicegah jika berbenturan.',
                                 'warning',
@@ -1550,8 +1551,37 @@ window.spreadsheetWorksheet = function($wire) {
         },
 
         /**
-         * Formula Bar: Commit on Enter
+         * Formula Bar: Focus / Input / Blur / Commit / Cancel
          */
+        focusFormulaBar() {
+            this.isFormulaBarFocused = true;
+            this.originalFormulaValue = this.activeFormula;
+            if (this.selectedCell) {
+                const cell = this.cellsMap[this.selectedCell];
+                this.editingExpectedVersion = cell ? Number(cell.version || 0) : 0;
+                this.collabChannel?.whisper('cell-focus', {
+                    coord: this.selectedCell,
+                    rowId: this.selectedRowId,
+                    colId: this.selectedColId,
+                });
+            }
+        },
+
+        inputFormulaBar(event) {
+            if (!this.selectedCell) return;
+            this.collabChannel?.whisperDebounced('typing:' + this.selectedCell, 'cell-typing', {
+                coord: this.selectedCell,
+                value: event?.target?.value ?? this.activeFormula,
+            }, 140);
+        },
+
+        blurFormulaBar() {
+            this.isFormulaBarFocused = false;
+            if (this.selectedCell) {
+                this.collabChannel?.whisper('cell-blur', { coord: this.selectedCell, committed: false });
+            }
+        },
+
         commitFormulaBar() {
             if (!this.selectedCell || !this.selectedRowId || !this.selectedColId) {
                 return false;
@@ -1571,8 +1601,11 @@ window.spreadsheetWorksheet = function($wire) {
                 }
             }
 
+            const expectedVer = this.editingExpectedVersion;
+            this.editingExpectedVersion = null;
+            this.collabChannel?.whisper('cell-blur', { coord: this.selectedCell, committed: true });
             this.updateCellLocally(this.selectedCell, raw, this.selectedRowId, this.selectedColId);
-            this.saveCellToServer(this.selectedCell, this.selectedRowId, this.selectedColId, this.selectedRowOrder, this.selectedColOrder, raw);
+            this.saveCellToServer(this.selectedCell, this.selectedRowId, this.selectedColId, this.selectedRowOrder, this.selectedColOrder, raw, expectedVer);
             this.originalFormulaValue = raw;
             return true;
         },
@@ -1582,6 +1615,7 @@ window.spreadsheetWorksheet = function($wire) {
          */
         cancelFormulaBar() {
             this.activeFormula = this.originalFormulaValue;
+            this.editingExpectedVersion = null;
             const input = this.$refs.formulaBarInput;
             if (input) input.blur();
         },

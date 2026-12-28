@@ -42,7 +42,9 @@ return [
                 'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
             ],
             'client_options' => [
-                // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
+                // Keep Reverb HTTP event pushes snappy and non-blocking in web requests.
+                'timeout' => 0.8,
+                'connect_timeout' => 0.25,
             ],
         ],
 
@@ -60,7 +62,9 @@ return [
                 'useTLS' => env('PUSHER_SCHEME', 'https') === 'https',
             ],
             'client_options' => [
-                // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
+                // Keep Reverb HTTP event pushes snappy and non-blocking in web requests.
+                'timeout' => 0.8,
+                'connect_timeout' => 0.25,
             ],
         ],
 
