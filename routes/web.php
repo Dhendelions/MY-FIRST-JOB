@@ -65,6 +65,7 @@ Route::middleware(['auth', EnsureWorkspaceAdminReauthentication::class, EnsureWo
     Route::post('/company/years/{year}/restore', [CompanyYearController::class, 'restore'])->name('company.years.restore');
     Route::delete('/company/years/{year}', [CompanyYearController::class, 'destroy'])->name('company.years.destroy');
     Route::get('/company/analytics', [CompanyYearController::class, 'analytics'])->name('company.analytics');
+    Route::get('/company/analytics/meal-allowance/export', [CompanyYearController::class, 'exportMealAllowanceRecap'])->name('company.analytics.meal-allowance.export');
     Route::get('/company/yearly-comparison', [CompanyYearController::class, 'yearlyComparison'])->name('company.yearly-comparison');
 
     // Company User Management (Owner Only)

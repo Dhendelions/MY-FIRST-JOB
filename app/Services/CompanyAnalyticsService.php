@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\MealAllowanceEntry;
+use App\Models\MealAllowanceTable;
 use App\Models\OperationalYear;
 use App\Models\PayrollEmployee;
 use App\Models\PayrollPeriod;
@@ -72,6 +74,7 @@ class CompanyAnalyticsService
                 'financial_summary' => $this->emptyFinancialSummary(),
                 'operational_summary' => $this->emptyOperationalSummary(),
                 'payroll_overview' => $includePayroll ? $this->emptyPayrollOverview() : null,
+                'meal_allowance_overview' => $this->emptyMealAllowanceOverview(),
                 'monthly_breakdown' => [],
             ];
         }
@@ -92,6 +95,7 @@ class CompanyAnalyticsService
             'financial_summary' => $yearMetrics['financial_summary'],
             'operational_summary' => $yearMetrics['operational_summary'],
             'payroll_overview' => $includePayroll ? $yearMetrics['payroll_overview'] : null,
+            'meal_allowance_overview' => $yearMetrics['meal_allowance_overview'],
             'monthly_breakdown' => $yearMetrics['monthly_breakdown'],
         ];
     }
@@ -130,6 +134,269 @@ class CompanyAnalyticsService
             'monthly_breakdown' => $yearMetrics['monthly_breakdown'],
             'utilities_and_supplies' => $yearMetrics['utilities_and_supplies'],
         ];
+    }
+
+    /**
+     * Get Owner-only dedicated Uang Makan Analytics using SQL aggregations and detailed monthly drawer entries.
+     */
+    public function getMealAllowanceAnalytics(OperationalYear $year, ?int $monthFilter = null, ?User $viewer = null): array
+    {
+        if ($viewer !== null) {
+            $viewer->refresh();
+            abort_unless($viewer->isOwner() && $viewer->isActive(), 403, 'Akses ditolak: Analitik Uang Makan hanya untuk Owner.');
+        }
+
+        $ver = self::getCacheVersion();
+        $monthKey = $monthFilter ?? 'all';
+        $cacheKey = "company_analytics:meal_allowance:y{$year->id}:m{$monthKey}:v{$ver}";
+
+        if (isset(self::$memo[$cacheKey])) {
+            return self::$memo[$cacheKey];
+        }
+
+        $result = Cache::remember($cacheKey, self::CACHE_TTL_SECONDS, function () use ($year, $monthFilter) {
+            $workspaces = $year->monthlyWorkspaces()->orderBy('month')->get();
+            if ($workspaces->isEmpty() || !Schema::hasTable('meal_allowance_entries')) {
+                return $this->emptyMealAllowanceAnalytics($year, $monthFilter);
+            }
+
+            $workspaceIds = $workspaces->pluck('id')->all();
+            $aggregates = $this->loadMealAllowanceByWorkspaceForYear($workspaceIds);
+
+            $tablesByWorkspace = Schema::hasTable('meal_allowance_tables')
+                ? MealAllowanceTable::whereIn('monthly_workspace_id', $workspaceIds)
+                    ->pluck('position', 'id')
+                    ->all()
+                : [];
+
+            $entriesByWorkspace = MealAllowanceEntry::query()
+                ->whereIn('monthly_workspace_id', $workspaceIds)
+                ->orderBy('monthly_workspace_id')
+                ->orderBy('meal_allowance_table_id')
+                ->orderBy('row_number')
+                ->get(['id', 'monthly_workspace_id', 'meal_allowance_table_id', 'row_number', 'purchase_date', 'item_name', 'quantity_kg', 'price'])
+                ->groupBy('monthly_workspace_id');
+
+            $monthlyBars = [];
+            $monthlyRecap = [];
+            $previousAmount = null;
+            $scopedTotal = 0.0;
+            $scopedEntries = 0;
+            $scopedDays = 0;
+            $scopedQuantityKg = 0.0;
+            $scopedTables = 0;
+            $scopedActiveMonths = [];
+
+            foreach ($workspaces as $mw) {
+                $agg = $aggregates[$mw->id] ?? [
+                    'total_amount' => 0.0,
+                    'entries_count' => 0,
+                    'active_days' => 0,
+                    'total_quantity_kg' => 0.0,
+                    'tables_count' => 0,
+                ];
+                $amount = (float) $agg['total_amount'];
+                $entriesCount = (int) $agg['entries_count'];
+                $activeDays = (int) $agg['active_days'];
+                $qtyKg = (float) $agg['total_quantity_kg'];
+                $tablesCount = (int) $agg['tables_count'];
+                $hasEntries = ($amount > 0 || $entriesCount > 0);
+
+                $momPct = null;
+                if ($previousAmount !== null && $previousAmount > 0 && $hasEntries) {
+                    $momPct = round((($amount - $previousAmount) / $previousAmount) * 100, 1);
+                } elseif ($previousAmount !== null && $previousAmount > 0 && !$hasEntries) {
+                    $momPct = -100.0;
+                }
+                $previousAmount = $amount;
+
+                $isSelectedMonth = ($monthFilter === null || (int) $mw->month === (int) $monthFilter);
+
+                if ($isSelectedMonth) {
+                    $scopedTotal += $amount;
+                    $scopedEntries += $entriesCount;
+                    $scopedDays += $activeDays;
+                    $scopedQuantityKg += $qtyKg;
+                    $scopedTables += $tablesCount;
+                    if ($hasEntries) {
+                        $scopedActiveMonths[] = [
+                            'month' => (int) $mw->month,
+                            'name' => $mw->name,
+                            'total' => $amount,
+                            'entries_count' => $entriesCount,
+                            'active_days' => $activeDays,
+                        ];
+                    }
+                }
+
+                $status = !$hasEntries
+                    ? 'Draft'
+                    : ($year->is_archived ? 'Selesai' : 'Tercatat');
+
+                $detailEntries = ($entriesByWorkspace->get($mw->id) ?? collect())
+                    ->filter(function (MealAllowanceEntry $entry): bool {
+                        return trim((string) $entry->purchase_date) !== ''
+                            || trim((string) $entry->item_name) !== ''
+                            || trim((string) $entry->quantity_kg) !== ''
+                            || $entry->price !== null;
+                    })
+                    ->map(function (MealAllowanceEntry $entry) use ($tablesByWorkspace): array {
+                        return [
+                            'id' => $entry->id,
+                            'table_position' => (int) ($tablesByWorkspace[$entry->meal_allowance_table_id] ?? 1),
+                            'row_number' => (int) $entry->row_number,
+                            'purchase_date' => (string) ($entry->purchase_date ?? '-'),
+                            'item_name' => trim((string) $entry->item_name) !== '' ? (string) $entry->item_name : '-',
+                            'quantity_kg' => trim((string) $entry->quantity_kg) !== '' ? (string) $entry->quantity_kg : '-',
+                            'price' => (float) ($entry->price ?? 0),
+                        ];
+                    })
+                    ->values()
+                    ->all();
+
+                $monthlyBars[] = [
+                    'month' => (int) $mw->month,
+                    'name' => $mw->name,
+                    'short_name' => substr($mw->name, 0, 3),
+                    'amount' => $amount,
+                    'entries_count' => $entriesCount,
+                    'active_days' => $activeDays,
+                    'mom_pct' => $momPct,
+                    'is_selected' => $isSelectedMonth,
+                ];
+
+                if ($isSelectedMonth) {
+                    $monthlyRecap[] = [
+                        'workspace_id' => $mw->id,
+                        'month' => (int) $mw->month,
+                        'name' => $mw->name,
+                        'total_amount' => $amount,
+                        'entries_count' => $entriesCount,
+                        'active_days' => $activeDays,
+                        'tables_count' => $tablesCount,
+                        'total_quantity_kg' => round($qtyKg, 2),
+                        'mom_pct' => $momPct,
+                        'status' => $status,
+                        'has_data' => $hasEntries,
+                        'workspace_url' => route('meal-allowance.workspace', ['year' => $year->year, 'month' => $mw->month]),
+                        'export_url' => route('meal-allowance.export', ['year' => $year->year, 'month' => $mw->month]),
+                        'entries' => $detailEntries,
+                    ];
+                }
+            }
+
+            $activeCollection = collect($scopedActiveMonths);
+            $activeCount = $activeCollection->count();
+            $peak = $activeCollection->sortByDesc('total')->first();
+            $lowest = $activeCollection->sortBy('total')->first();
+
+            $averagePerMonth = $activeCount > 0 ? round($scopedTotal / $activeCount, 2) : 0.0;
+            $averagePerEntry = $scopedEntries > 0 ? round($scopedTotal / $scopedEntries, 2) : 0.0;
+            $averagePerDay = $scopedDays > 0 ? round($scopedTotal / $scopedDays, 2) : 0.0;
+
+            $allYearActiveBars = collect($monthlyBars)->filter(fn ($b) => $b['amount'] > 0 || $b['entries_count'] > 0);
+            $chartAverageLine = $allYearActiveBars->isNotEmpty()
+                ? round($allYearActiveBars->sum('amount') / $allYearActiveBars->count(), 2)
+                : 0.0;
+            $chartMaxAmount = max(1.0, (float) collect($monthlyBars)->max('amount'), $chartAverageLine);
+
+            return [
+                'year' => $year->year,
+                'selected_month' => $monthFilter,
+                'is_archived' => $year->is_archived,
+                'has_data' => ($scopedTotal > 0 || $scopedEntries > 0),
+                'summary' => [
+                    'total_amount' => $scopedTotal,
+                    'average_per_month' => $averagePerMonth,
+                    'active_months_count' => $activeCount,
+                    'peak_month_name' => $peak['name'] ?? null,
+                    'peak_month_amount' => (float) ($peak['total'] ?? 0.0),
+                    'lowest_month_name' => $lowest['name'] ?? null,
+                    'lowest_month_amount' => (float) ($lowest['total'] ?? 0.0),
+                    'average_per_entry' => $averagePerEntry,
+                    'average_per_day' => $averagePerDay,
+                    'total_entries_count' => $scopedEntries,
+                    'total_active_days' => $scopedDays,
+                    'total_quantity_kg' => round($scopedQuantityKg, 2),
+                    'tables_count' => $scopedTables,
+                ],
+                'chart' => [
+                    'monthly_bars' => $monthlyBars,
+                    'average_line' => $chartAverageLine,
+                    'max_amount' => $chartMaxAmount,
+                ],
+                'monthly_recap' => $monthlyRecap,
+            ];
+        });
+
+        self::$memo[$cacheKey] = $result;
+        return $result;
+    }
+
+    /**
+     * Load Meal Allowance aggregates grouped by monthly_workspace_id in two batched queries (Zero N+1).
+     *
+     * @param array<int, int> $workspaceIds
+     * @return array<int, array<string, float|int>>
+     */
+    private function loadMealAllowanceByWorkspaceForYear(array $workspaceIds): array
+    {
+        if ($workspaceIds === [] || !Schema::hasTable('meal_allowance_entries')) {
+            return [];
+        }
+
+        $tableCounts = Schema::hasTable('meal_allowance_tables')
+            ? DB::table('meal_allowance_tables')
+                ->whereIn('monthly_workspace_id', $workspaceIds)
+                ->groupBy('monthly_workspace_id')
+                ->selectRaw('monthly_workspace_id, COUNT(*) as tables_count')
+                ->pluck('tables_count', 'monthly_workspace_id')
+                ->all()
+            : [];
+
+        $entries = DB::table('meal_allowance_entries')
+            ->whereIn('monthly_workspace_id', $workspaceIds)
+            ->get(['monthly_workspace_id', 'purchase_date', 'item_name', 'quantity_kg', 'price'])
+            ->groupBy('monthly_workspace_id');
+
+        $out = [];
+        foreach ($workspaceIds as $mwId) {
+            $wsEntries = $entries->get($mwId, collect());
+            $filled = $wsEntries->filter(function ($e): bool {
+                return trim((string) ($e->purchase_date ?? '')) !== ''
+                    || trim((string) ($e->item_name ?? '')) !== ''
+                    || trim((string) ($e->quantity_kg ?? '')) !== ''
+                    || $e->price !== null;
+            });
+
+            $distinctDates = $filled
+                ->map(fn ($e) => trim((string) ($e->purchase_date ?? '')))
+                ->filter(fn ($d) => $d !== '')
+                ->unique()
+                ->count();
+
+            $qtySum = 0.0;
+            foreach ($filled as $e) {
+                $rawQty = trim((string) ($e->quantity_kg ?? ''));
+                if ($rawQty === '') {
+                    continue;
+                }
+                $normalized = str_replace(',', '.', preg_replace('/[^0-9,.\-]/', '', $rawQty) ?? '');
+                if (is_numeric($normalized)) {
+                    $qtySum += max(0.0, (float) $normalized);
+                }
+            }
+
+            $out[$mwId] = [
+                'total_amount' => (float) $filled->sum(fn ($e) => (float) ($e->price ?? 0)),
+                'entries_count' => $filled->count(),
+                'active_days' => $distinctDates,
+                'total_quantity_kg' => round($qtySum, 2),
+                'tables_count' => (int) ($tableCounts[$mwId] ?? 0),
+            ];
+        }
+
+        return $out;
     }
 
     /**
@@ -460,6 +727,7 @@ class CompanyAnalyticsService
                         'total_deductions' => $payrollOverview['total_deductions'],
                         'payment_completion_pct' => $payrollOverview['payment_completion_pct'],
                     ] : null,
+                    'meal_allowance' => $metrics['meal_allowance_overview'],
                 ];
             }
 
@@ -533,8 +801,10 @@ class CompanyAnalyticsService
             $analisaBatch = $this->extractAnalisaSheetsBatched($analisaSheetIds);
             $costBatch = $this->extractCostSheetsBatched($costSheetIds);
 
-            // Pre-fetch Payroll module aggregates per monthly_workspace_id (SQL aggregation)
-            $payrollByWorkspace = $this->loadPayrollByWorkspaceForYear($year->id, $workspaces->pluck('id')->all());
+            // Pre-fetch Payroll & Meal Allowance aggregates per monthly_workspace_id (SQL aggregation)
+            $workspaceIds = $workspaces->pluck('id')->all();
+            $payrollByWorkspace = $this->loadPayrollByWorkspaceForYear($year->id, $workspaceIds);
+            $mealByWorkspace = $this->loadMealAllowanceByWorkspaceForYear($workspaceIds);
 
             $totalOmset = 0.0;
             $totalRM = 0.0;
@@ -549,6 +819,12 @@ class CompanyAnalyticsService
             $totalThrPaid = 0.0;
             $totalBonuses = 0.0;
             $totalDeductions = 0.0;
+            $totalMealAllowance = 0.0;
+            $mealEntriesCount = 0;
+            $mealActiveDaysCount = 0;
+            $mealTotalQuantityKg = 0.0;
+            $mealTablesCount = 0;
+            $mealActiveMonths = [];
             $totalNett = 0.0;
             $totalNettCash = 0.0;
             $totalBank = 0.0;
@@ -645,15 +921,40 @@ class CompanyAnalyticsService
                     }
                 }
 
-                // Consolidated Net Profit = Gross Margin - Operational Costs (Analisa) - Recorded Payroll Expenses
-                $mNett = ($mMargin > 0 || $mCost > 0 || $mPayroll > 0)
-                    ? ($mMargin - $mCost - $mPayroll)
+                // Authoritative Meal Allowance recognition (separate table, zero overlap with Analisa Cost or Payroll)
+                $mealRow = $mealByWorkspace[$mw->id] ?? null;
+                $mMealAllowance = $mealRow['total_amount'] ?? 0.0;
+                $mMealEntries = $mealRow['entries_count'] ?? 0;
+                $mMealDays = $mealRow['active_days'] ?? 0;
+                $mMealQtyKg = $mealRow['total_quantity_kg'] ?? 0.0;
+                $mMealTables = $mealRow['tables_count'] ?? 0;
+
+                if ($mMealAllowance > 0 || $mMealEntries > 0) {
+                    $hasAnyData = true;
+                    $mealActiveMonths[] = [
+                        'month' => $mw->month,
+                        'name' => $mw->name,
+                        'total' => $mMealAllowance,
+                        'entries_count' => $mMealEntries,
+                        'active_days' => $mMealDays,
+                    ];
+                }
+
+                $totalMealAllowance += $mMealAllowance;
+                $mealEntriesCount += $mMealEntries;
+                $mealActiveDaysCount += $mMealDays;
+                $mealTotalQuantityKg += $mMealQtyKg;
+                $mealTablesCount += $mMealTables;
+
+                // Consolidated Net Profit = Gross Margin - Operational Costs (Analisa) - Recorded Payroll - Meal Allowance
+                $mNett = ($mMargin > 0 || $mCost > 0 || $mPayroll > 0 || $mMealAllowance > 0)
+                    ? ($mMargin - $mCost - $mPayroll - $mMealAllowance)
                     : 0.0;
-                $mNettCash = ($mMargin > 0 || $mCost > 0 || $mPayrollPaid > 0)
-                    ? ($mMargin - $mCost - $mPayrollPaid)
+                $mNettCash = ($mMargin > 0 || $mCost > 0 || $mPayrollPaid > 0 || $mMealAllowance > 0)
+                    ? ($mMargin - $mCost - $mPayrollPaid - $mMealAllowance)
                     : 0.0;
 
-                if ($mOmset > 0 || $mRM > 0 || $mCost > 0 || $mPayroll > 0) {
+                if ($mOmset > 0 || $mRM > 0 || $mCost > 0 || $mPayroll > 0 || $mMealAllowance > 0) {
                     $hasAnyData = true;
                 }
 
@@ -702,7 +1003,7 @@ class CompanyAnalyticsService
                     'group_id' => $group->id,
                     'month' => $mw->month,
                     'name' => $mw->name,
-                    'has_data' => ($mOmset > 0 || $mRM > 0 || $mCost > 0 || $mPayroll > 0 || $mRMKg > 0),
+                    'has_data' => ($mOmset > 0 || $mRM > 0 || $mCost > 0 || $mPayroll > 0 || $mMealAllowance > 0 || $mRMKg > 0),
                     'financial' => [
                         'omset' => $mOmset,
                         'rm' => $mRM,
@@ -715,6 +1016,7 @@ class CompanyAnalyticsService
                         'borongan' => $pw['borongan_payable'] ?? 0.0,
                         'thr' => $pw['thr_recorded'] ?? 0.0,
                         'payroll_source' => $mPayrollSource,
+                        'meal_allowance' => $mMealAllowance,
                         'nett' => $mNett,
                         'nett_cash' => $mNettCash,
                         'bank' => $mBank,
@@ -747,6 +1049,15 @@ class CompanyAnalyticsService
             $paymentCompletionPct = $totalPayroll > 0 ? round(($totalPayrollPaid / $totalPayroll) * 100, 1) : 0.0;
             $averageCompensation = $distinctEmployees > 0 ? round($totalPayroll / $distinctEmployees, 2) : 0.0;
 
+            $mealActiveMonthsCollection = collect($mealActiveMonths);
+            $mealActiveCount = $mealActiveMonthsCollection->count();
+            $mealHighestMonth = $mealActiveMonthsCollection->sortByDesc('total')->first();
+            $mealLowestMonth = $mealActiveMonthsCollection->sortBy('total')->first();
+            $mealAvgPerActiveMonth = $mealActiveCount > 0 ? round($totalMealAllowance / $mealActiveCount, 2) : 0.0;
+            $mealAvgPerMonth = $monthFilter !== null
+                ? $totalMealAllowance
+                : ($mealActiveCount > 0 ? $mealAvgPerActiveMonth : 0.0);
+
             return [
                 'has_data' => $hasAnyData,
                 'financial_summary' => [
@@ -762,6 +1073,7 @@ class CompanyAnalyticsService
                     'total_borongan' => $totalBorongan,
                     'total_thr' => $totalThr,
                     'total_thr_paid' => $totalThrPaid,
+                    'total_meal_allowance' => $totalMealAllowance,
                     'total_nett' => $totalNett,
                     'total_nett_cash' => $totalNettCash,
                     'net_profit_margin_pct' => $netProfitMarginPct,
@@ -793,12 +1105,25 @@ class CompanyAnalyticsService
                     'unpaid_records_count' => $unpaidRecordsCount,
                     'payment_completion_pct' => $paymentCompletionPct,
                 ],
+                'meal_allowance_overview' => [
+                    'total_amount' => $totalMealAllowance,
+                    'average_per_month' => $mealAvgPerMonth,
+                    'average_per_active_month' => $mealAvgPerActiveMonth,
+                    'active_months_count' => $mealActiveCount,
+                    'total_entries_count' => $mealEntriesCount,
+                    'total_active_days' => $mealActiveDaysCount,
+                    'total_quantity_kg' => round($mealTotalQuantityKg, 2),
+                    'tables_count' => $mealTablesCount,
+                    'highest_month' => $mealHighestMonth,
+                    'lowest_month' => $mealLowestMonth,
+                    'has_data' => ($totalMealAllowance > 0 || $mealEntriesCount > 0),
+                ],
                 'recognition_audit' => [
                     'analisa_cost_excludes_salaries' => true,
                     'double_counting_prevented' => true,
                     'payroll_module_months' => $payrollModuleMonths,
                     'legacy_rank_months' => $legacyRankMonths,
-                    'recognition_rule' => 'Accrual: Gross Margin - Analisa Operational Cost - Recorded Payroll (Regular + Borongan Payable + THR). Paid vs Unpaid tracked separately without assuming settlement.',
+                    'recognition_rule' => 'Accrual: Gross Margin - Analisa Operational Cost - Recorded Payroll - Uang Makan. Each cost module is summed independently without overlap.',
                 ],
                 'cost_composition' => [
                     'raw_materials' => $totalRM,
@@ -806,7 +1131,8 @@ class CompanyAnalyticsService
                     'payroll' => $totalPayroll,
                     'payroll_paid' => $totalPayrollPaid,
                     'payroll_unpaid' => $totalPayrollUnpaid,
-                    'total' => $totalRM + $totalCost + $totalPayroll,
+                    'meal_allowance' => $totalMealAllowance,
+                    'total' => $totalRM + $totalCost + $totalPayroll + $totalMealAllowance,
                 ],
                 'utilities_and_supplies' => [
                     'packaging_mc' => $costMC,
@@ -1474,6 +1800,7 @@ class CompanyAnalyticsService
             'total_borongan' => 0.0,
             'total_thr' => 0.0,
             'total_thr_paid' => 0.0,
+            'total_meal_allowance' => 0.0,
             'total_nett' => 0.0,
             'total_nett_cash' => 0.0,
             'net_profit_margin_pct' => 0.0,
@@ -1512,6 +1839,54 @@ class CompanyAnalyticsService
             'pending_records_count' => 0,
             'unpaid_records_count' => 0,
             'payment_completion_pct' => 0.0,
+        ];
+    }
+
+    private function emptyMealAllowanceOverview(): array
+    {
+        return [
+            'total_amount' => 0.0,
+            'average_per_month' => 0.0,
+            'average_per_active_month' => 0.0,
+            'active_months_count' => 0,
+            'total_entries_count' => 0,
+            'total_active_days' => 0,
+            'total_quantity_kg' => 0.0,
+            'tables_count' => 0,
+            'highest_month' => null,
+            'lowest_month' => null,
+            'has_data' => false,
+        ];
+    }
+
+    private function emptyMealAllowanceAnalytics(OperationalYear $year, ?int $monthFilter = null): array
+    {
+        return [
+            'year' => $year->year,
+            'selected_month' => $monthFilter,
+            'is_archived' => $year->is_archived,
+            'has_data' => false,
+            'summary' => [
+                'total_amount' => 0.0,
+                'average_per_month' => 0.0,
+                'active_months_count' => 0,
+                'peak_month_name' => null,
+                'peak_month_amount' => 0.0,
+                'lowest_month_name' => null,
+                'lowest_month_amount' => 0.0,
+                'average_per_entry' => 0.0,
+                'average_per_day' => 0.0,
+                'total_entries_count' => 0,
+                'total_active_days' => 0,
+                'total_quantity_kg' => 0.0,
+                'tables_count' => 0,
+            ],
+            'chart' => [
+                'monthly_bars' => [],
+                'average_line' => 0.0,
+                'max_amount' => 1.0,
+            ],
+            'monthly_recap' => [],
         ];
     }
 

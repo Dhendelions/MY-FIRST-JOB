@@ -8,6 +8,11 @@ use App\Services\CompanyWorkspaceInitializer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class CompanyYearController extends Controller
 {
@@ -155,7 +160,7 @@ class CompanyYearController extends Controller
         }
 
         $activeTab = $request->query('tab', 'overview');
-        $validTabs = ['overview', 'financial', 'operational', 'payroll', 'comparison'];
+        $validTabs = ['overview', 'financial', 'operational', 'payroll', 'meal_allowance', 'comparison'];
         if (!in_array($activeTab, $validTabs, true)) {
             $activeTab = 'overview';
         }
@@ -175,6 +180,7 @@ class CompanyYearController extends Controller
         $financialData = null;
         $operationalData = null;
         $payrollData = null;
+        $mealAllowanceData = null;
         $comparisonData = null;
 
         if ($selectedYear) {
@@ -186,6 +192,9 @@ class CompanyYearController extends Controller
             }
             if ($activeTab === 'payroll') {
                 $payrollData = $this->analyticsService->getPayrollAnalytics($selectedYear, $selectedMonth, $user);
+            }
+            if ($activeTab === 'meal_allowance') {
+                $mealAllowanceData = $this->analyticsService->getMealAllowanceAnalytics($selectedYear, $selectedMonth, $user);
             }
         }
 
@@ -208,6 +217,7 @@ class CompanyYearController extends Controller
                 'financial' => $financialData,
                 'operational' => $operationalData,
                 'payroll' => $payrollData,
+                'meal_allowance' => $mealAllowanceData,
                 'comparison' => $comparisonData,
             ]);
         }
@@ -223,8 +233,122 @@ class CompanyYearController extends Controller
             'financialData',
             'operationalData',
             'payrollData',
+            'mealAllowanceData',
             'comparisonData'
         ));
+    }
+
+    /**
+     * Export consolidated Uang Makan recap (monthly summary + transaction rows) as XLSX.
+     * Strictly Owner Only.
+     */
+    public function exportMealAllowanceRecap(Request $request)
+    {
+        $user = $request->user();
+        if ($user) {
+            $user->refresh();
+        }
+        if (!$user || !$user->isOwner() || !$user->isActive()) {
+            abort(403, 'Akses ditolak: Hanya Owner yang dapat mengekspor rekap Uang Makan.');
+        }
+
+        $selectedYearVal = $request->filled('year') ? (int) $request->query('year') : null;
+        $selectedYear = $selectedYearVal
+            ? OperationalYear::where('year', $selectedYearVal)->firstOrFail()
+            : OperationalYear::orderByDesc('year')->firstOrFail();
+
+        $monthRaw = $request->query('month');
+        $selectedMonth = (is_numeric($monthRaw) && (int) $monthRaw >= 1 && (int) $monthRaw <= 12)
+            ? (int) $monthRaw
+            : null;
+
+        $analytics = $this->analyticsService->getMealAllowanceAnalytics($selectedYear, $selectedMonth, $user);
+        $recap = $analytics['monthly_recap'] ?? [];
+        $sum = $analytics['summary'] ?? [];
+
+        $workbook = new Spreadsheet();
+        $sheet = $workbook->getActiveSheet();
+        $sheet->setTitle('Rekap Uang Makan');
+
+        $sheet->setCellValue('A1', 'REKAPITULASI UANG MAKAN — PT DADHEN MANDIRI');
+        $sheet->setCellValue('A2', 'Tahun Operasional: ' . $selectedYear->year . ($selectedMonth ? ' (Bulan ke-' . $selectedMonth . ')' : ' (Setahun Penuh)'));
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+
+        $headers = ['NO', 'BULAN', 'TOTAL NOMINAL (RP)', 'HARI TERCATAT', 'JUMLAH ITEM', 'KUANTITAS (KG)', 'SELISIH MOM (%)', 'STATUS'];
+        foreach ($headers as $idx => $label) {
+            $col = chr(65 + $idx);
+            $sheet->setCellValue($col . '4', $label);
+            $sheet->getColumnDimension($col)->setWidth([8, 16, 22, 16, 16, 18, 18, 16][$idx]);
+        }
+        $sheet->getStyle('A4:H4')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+        $sheet->getStyle('A4:H4')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('142B4A');
+
+        $rowIdx = 5;
+        foreach ($recap as $i => $row) {
+            $sheet->setCellValue('A' . $rowIdx, $i + 1);
+            $sheet->setCellValue('B' . $rowIdx, $row['name']);
+            $sheet->setCellValue('C' . $rowIdx, (float) $row['total_amount']);
+            $sheet->getStyle('C' . $rowIdx)->getNumberFormat()->setFormatCode('"Rp" #,##0');
+            $sheet->setCellValue('D' . $rowIdx, (int) $row['active_days']);
+            $sheet->setCellValue('E' . $rowIdx, (int) $row['entries_count']);
+            $sheet->setCellValue('F' . $rowIdx, (float) $row['total_quantity_kg']);
+            $sheet->setCellValue('G' . $rowIdx, $row['mom_pct'] !== null ? ($row['mom_pct'] . '%') : '-');
+            $sheet->setCellValue('H' . $rowIdx, $row['has_data'] ? $row['status'] : 'Belum ada catatan');
+            $rowIdx++;
+        }
+
+        $sheet->setCellValue('B' . $rowIdx, 'TOTAL TAHUNAN');
+        $sheet->setCellValue('C' . $rowIdx, (float) ($sum['total_amount'] ?? 0));
+        $sheet->getStyle('C' . $rowIdx)->getNumberFormat()->setFormatCode('"Rp" #,##0');
+        $sheet->setCellValue('D' . $rowIdx, (int) ($sum['total_active_days'] ?? 0));
+        $sheet->setCellValue('E' . $rowIdx, (int) ($sum['total_entries_count'] ?? 0));
+        $sheet->setCellValue('F' . $rowIdx, (float) ($sum['total_quantity_kg'] ?? 0));
+        $sheet->getStyle('A' . $rowIdx . ':H' . $rowIdx)->getFont()->setBold(true);
+        $sheet->getStyle('A' . $rowIdx . ':H' . $rowIdx)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('EDF2F7');
+        $sheet->getStyle('C5:F' . $rowIdx)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+
+        // Detail Sheet: Transaksi Uang Makan
+        $detailSheet = $workbook->createSheet();
+        $detailSheet->setTitle('Detail Transaksi');
+        $detailHeaders = ['BULAN', 'TANGGAL', 'NAMA BARANG', 'JUMLAH/KG', 'HARGA (RP)'];
+        foreach ($detailHeaders as $idx => $label) {
+            $col = chr(65 + $idx);
+            $detailSheet->setCellValue($col . '1', $label);
+            $detailSheet->getColumnDimension($col)->setWidth([16, 18, 34, 18, 22][$idx]);
+        }
+        $detailSheet->getStyle('A1:E1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+        $detailSheet->getStyle('A1:E1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('B45309');
+
+        $dRow = 2;
+        foreach ($recap as $monthRow) {
+            foreach ($monthRow['entries'] as $entry) {
+                $detailSheet->setCellValue('A' . $dRow, $monthRow['name']);
+                $detailSheet->setCellValueExplicit('B' . $dRow, (string) ($entry['purchase_date'] ?? ''), DataType::TYPE_STRING);
+                $detailSheet->setCellValue('C' . $dRow, (string) ($entry['item_name'] ?? ''));
+                $detailSheet->setCellValueExplicit('D' . $dRow, (string) ($entry['quantity_kg'] ?? ''), DataType::TYPE_STRING);
+                $detailSheet->setCellValue('E' . $dRow, (float) ($entry['price'] ?? 0));
+                $detailSheet->getStyle('E' . $dRow)->getNumberFormat()->setFormatCode('"Rp" #,##0');
+                $dRow++;
+            }
+        }
+
+        $tmpDir = storage_path('app/tmp');
+        if (!is_dir($tmpDir)) {
+            mkdir($tmpDir, 0755, true);
+        }
+        $tmpPath = $tmpDir . '/rekap_uang_makan_' . $selectedYear->year . '_' . uniqid() . '.xlsx';
+        (new Xlsx($workbook))->save($tmpPath);
+        $workbook->disconnectWorksheets();
+
+        $filename = $selectedMonth
+            ? sprintf('Rekap_Uang_Makan_%d_Bulan_%02d.xlsx', $selectedYear->year, $selectedMonth)
+            : sprintf('Rekap_Uang_Makan_%d.xlsx', $selectedYear->year);
+
+        return response()->download(
+            $tmpPath,
+            $filename,
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        )->deleteFileAfterSend(true);
     }
 
     /**

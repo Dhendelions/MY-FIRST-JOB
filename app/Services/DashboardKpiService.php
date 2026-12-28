@@ -83,7 +83,8 @@ class DashboardKpiService
         $rawMaterials = (float) ($costComp['raw_materials'] ?? ($fin['total_rm'] ?? 0.0));
         $operationalCost = (float) ($costComp['operational_cost'] ?? ($fin['total_cost'] ?? 0.0));
         $payrollExpense = (float) ($costComp['payroll'] ?? ($fin['total_payroll'] ?? 0.0));
-        $totalPengeluaran = (float) ($costComp['total'] ?? ($rawMaterials + $operationalCost + $payrollExpense));
+        $mealAllowance = (float) ($costComp['meal_allowance'] ?? ($fin['total_meal_allowance'] ?? 0.0));
+        $totalPengeluaran = (float) ($costComp['total'] ?? ($rawMaterials + $operationalCost + $payrollExpense + $mealAllowance));
         $laba = (float) ($fin['total_nett'] ?? 0.0);
 
         $hasLabaCalculation = $hasData && (
@@ -91,6 +92,7 @@ class DashboardKpiService
             || abs((float) ($fin['total_margin'] ?? 0.0)) > 0.0001
             || abs($operationalCost) > 0.0001
             || abs($payrollExpense) > 0.0001
+            || abs($mealAllowance) > 0.0001
         );
 
         $labaFormatted = 'Belum tersedia';

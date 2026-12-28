@@ -25,6 +25,17 @@ class MealAllowanceEntry extends Model
         'row_number' => 'integer',
     ];
 
+    protected static function booted(): void
+    {
+        static::saved(function (): void {
+            \App\Services\CompanyAnalyticsService::invalidateCache();
+        });
+
+        static::deleted(function (): void {
+            \App\Services\CompanyAnalyticsService::invalidateCache();
+        });
+    }
+
     public function monthlyWorkspace(): BelongsTo
     {
         return $this->belongsTo(MonthlyWorkspace::class);

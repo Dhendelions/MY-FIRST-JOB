@@ -64,7 +64,8 @@ class PayrollAnalyticsIntegrationTest extends TestCase
             ->assertSee('2. Analitik Keuangan')
             ->assertSee('3. Analitik Operasional')
             ->assertSee('4. Analitik Payroll')
-            ->assertSee('5. Komparasi Tahunan')
+            ->assertSee('5. Uang Makan')
+            ->assertSee('6. Komparasi Tahunan')
             ->assertSee('Total Biaya Payroll')
             ->assertSee('Jumlah Karyawan')
             ->assertSee('Status Penggajian');
@@ -295,7 +296,7 @@ class PayrollAnalyticsIntegrationTest extends TestCase
     {
         $this->createYearWithMonth(2027, 11, 'November', false);
 
-        foreach (['overview', 'financial', 'operational', 'payroll', 'comparison'] as $tab) {
+        foreach (['overview', 'financial', 'operational', 'payroll', 'meal_allowance', 'comparison'] as $tab) {
             $this->actingAs($this->admin)
                 ->get(route('company.analytics', ['tab' => $tab, 'year' => 2027]))
                 ->assertForbidden();
@@ -304,6 +305,10 @@ class PayrollAnalyticsIntegrationTest extends TestCase
                 ->getJson(route('company.analytics', ['tab' => $tab, 'year' => 2027]))
                 ->assertForbidden();
         }
+
+        $this->actingAs($this->admin)
+            ->get(route('company.analytics.meal-allowance.export', ['year' => 2027]))
+            ->assertForbidden();
 
         $this->actingAs($this->admin)
             ->get(route('company.yearly-comparison'))
