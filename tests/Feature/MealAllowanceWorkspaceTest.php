@@ -521,4 +521,95 @@ class MealAllowanceWorkspaceTest extends TestCase
                 ],
             ])->assertForbidden();
     }
+
+    public function test_clearing_cells_various_price_formats_and_delete_row_preserve_other_rows(): void
+    {
+        $owner = User::create([
+            'name' => 'Delete & Price Owner',
+            'email' => 'del-price-owner@example.test',
+            'password' => bcrypt('password'),
+            'role' => 'owner',
+        ]);
+        $year = OperationalYear::create([
+            'year' => 2030,
+            'is_active' => true,
+            'is_archived' => false,
+            'created_by' => $owner->id,
+        ]);
+        $group = FisheriesGroup::create([
+            'name' => 'Maret 2030',
+            'category' => 'Bulanan',
+            'invite_code' => 'MEAL-2030-03',
+            'location' => 'Utama',
+            'created_by' => $owner->id,
+            'operational_year' => 2030,
+            'operational_month' => 3,
+        ]);
+        $workspace = MonthlyWorkspace::create([
+            'year_id' => $year->id,
+            'month' => 3,
+            'name' => 'Maret',
+            'group_id' => $group->id,
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($owner);
+        $component = Livewire::test(MealAllowanceWorkspace::class, ['monthlyWorkspaceId' => $workspace->id]);
+        $table = MealAllowanceTable::where('monthly_workspace_id', $workspace->id)->firstOrFail();
+
+        // 1. Various Indonesian price formats save cleanly via HTTP JSON endpoint
+        $this->postJson(route('meal-allowance.cells.save'), [
+            'monthly_workspace_id' => $workspace->id,
+            'changes' => [
+                ['index' => 0, 'field' => 'item_name', 'value' => 'Ayam', 'table_id' => $table->id, 'expected_version' => 0],
+                ['index' => 0, 'field' => 'price', 'value' => 'Rp. 50', 'table_id' => $table->id, 'expected_version' => 0],
+                ['index' => 1, 'field' => 'price', 'value' => 'Rp 25.000,-', 'table_id' => $table->id, 'expected_version' => 0],
+                ['index' => 2, 'field' => 'price', 'value' => "Rp\u{00A0}12.500", 'table_id' => $table->id, 'expected_version' => 0],
+                ['index' => 3, 'field' => 'price', 'value' => '15,000', 'table_id' => $table->id, 'expected_version' => 0],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath("totals.{$table->id}", 52550);
+
+        $this->assertDatabaseHas('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'row_number' => 1,
+            'price' => '50.00',
+        ]);
+        $this->assertDatabaseHas('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'row_number' => 2,
+            'price' => '25000.00',
+        ]);
+
+        // 2. Clearing/deleting cell data via empty string "" (converted to null by ConvertEmptyStringsToNull) succeeds!
+        $this->postJson(route('meal-allowance.cells.save'), [
+            'monthly_workspace_id' => $workspace->id,
+            'changes' => [
+                ['index' => 0, 'field' => 'price', 'value' => '', 'table_id' => $table->id, 'expected_version' => 1],
+                ['index' => 1, 'field' => 'price', 'value' => '', 'table_id' => $table->id, 'expected_version' => 1],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath("totals.{$table->id}", 27500);
+
+        $this->assertDatabaseHas('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'row_number' => 1,
+            'item_name' => 'Ayam',
+            'price' => null,
+        ]);
+        $this->assertDatabaseMissing('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'row_number' => 2,
+        ]);
+
+        // 3. Deleting a row via Livewire after HTTP saves preserves all other rows saved via HTTP!
+        $component->call('deleteRow', 1, $table->id)
+            ->assertSet('tables.0.row_count', 9)
+            ->assertSet('tables.0.rows.0.item_name', 'Ayam')
+            ->assertSet('tables.0.rows.1.price', '12500.00')
+            ->assertSet('tables.0.rows.2.price', '15000.00')
+            ->assertSet('tables.0.total', 27500.0);
+    }
 }

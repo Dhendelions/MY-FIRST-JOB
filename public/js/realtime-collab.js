@@ -44,6 +44,31 @@
         }));
     }
 
+    function resolveEchoConstructor() {
+        if (typeof window.__DadhenEchoCtor === 'function') {
+            return window.__DadhenEchoCtor;
+        }
+        if (typeof window.Echo === 'function') {
+            window.__DadhenEchoCtor = window.Echo;
+            return window.__DadhenEchoCtor;
+        }
+        if (window.Echo && typeof window.Echo.default === 'function') {
+            window.__DadhenEchoCtor = window.Echo.default;
+            return window.__DadhenEchoCtor;
+        }
+        return null;
+    }
+
+    // echo.iife.js exposes a module namespace object ({ default: Echo }) on window.Echo,
+    // while Livewire's built-in request hook calls window.Echo.socketId() directly.
+    // Ensure window.Echo.socketId is always callable even before Echo connects or when offline.
+    resolveEchoConstructor();
+    if (window.Echo && typeof window.Echo.socketId !== 'function') {
+        window.Echo.socketId = function () {
+            return getSocketId();
+        };
+    }
+
     function ensureEcho() {
         if (echoInstance) {
             return echoInstance;
@@ -55,7 +80,8 @@
             return null;
         }
 
-        if (typeof window.Echo === 'undefined' || typeof window.Pusher === 'undefined') {
+        const EchoCtor = resolveEchoConstructor();
+        if (!EchoCtor || typeof window.Pusher === 'undefined') {
             setConnectionState('offline');
             return null;
         }
@@ -66,7 +92,7 @@
             const useTLS = scheme === 'https';
             const port = Number(cfg.port || (useTLS ? 443 : 8080));
 
-            echoInstance = new window.Echo({
+            echoInstance = new EchoCtor({
                 broadcaster: 'reverb',
                 key: cfg.key,
                 wsHost: cfg.host || window.location.hostname || 'localhost',
@@ -83,6 +109,7 @@
                     },
                 },
             });
+            window.Echo = echoInstance;
 
             const conn = echoInstance.connector && echoInstance.connector.pusher
                 ? echoInstance.connector.pusher.connection

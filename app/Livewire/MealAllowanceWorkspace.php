@@ -152,27 +152,11 @@ class MealAllowanceWorkspace extends Component
             return (int) $table->row_count;
         });
 
-        $tableIndex = collect($this->tables)->search(fn (array $item) => (int) $item['id'] === $tableId);
-        abort_if($tableIndex === false, 404);
-
-        // Do not reload every table after adding one empty row.  Apart from making
-        // the button feel slow, that used to replace a user's local spreadsheet
-        // state while they were working in another table.
-        $this->tables[$tableIndex]['row_count'] = $newRowNumber;
-        $this->tables[$tableIndex]['rows'][] = [
-            'row_number' => $newRowNumber,
-            'purchase_date' => '',
-            'item_name' => '',
-            'quantity_kg' => '',
-            'price' => '',
-        ];
-        foreach (['purchase_date', 'item_name', 'quantity_kg', 'price'] as $field) {
-            unset($this->cellVersions["{$tableId}:" . ($newRowNumber - 1) . ":{$field}"]);
-        }
-        if ($tableIndex === 0) {
-            $this->rows = $this->tables[0]['rows'];
-            $this->total = $this->tables[0]['total'];
-        }
+        // Reload fresh tables and cellVersions from DB/Cache so cells saved via
+        // the lightweight JSON endpoint are preserved on Livewire morph.
+        $this->loadRows();
+        $newTableIdx = collect($this->tables)->search(fn (array $item) => (int) $item['id'] === $tableId);
+        $tableTotal = $newTableIdx !== false ? (float) $this->tables[$newTableIdx]['total'] : 0.0;
 
         \App\Support\RealtimeBroadcaster::afterResponse(new MealAllowanceUpdated(
             workspaceId: $workspace->id,
@@ -183,7 +167,7 @@ class MealAllowanceWorkspace extends Component
             coord: null,
             value: '',
             displayValue: '',
-            tableTotal: (float) $this->tables[$tableIndex]['total'],
+            tableTotal: $tableTotal,
             version: 1,
             editor: MealAllowanceUpdated::editorFromUser(Auth::user()),
             savedAt: now()->format('H:i:s'),
@@ -222,13 +206,13 @@ class MealAllowanceWorkspace extends Component
             'purchase_date' => ['nullable', 'string', 'max:50'],
             'item_name' => ['nullable', 'string', 'max:255'],
             'quantity_kg' => ['nullable', 'string', 'max:50'],
-            'price' => ['nullable', 'numeric', 'min:0'],
+            'price' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
             default => [],
         };
         $validator = Validator::make(['value' => $validationValue], ['value' => $rules], [
-            'value.numeric' => 'Masukkan angka yang valid.',
-            'value.min' => 'Nilai tidak boleh negatif.',
-            'value.max' => 'Nama barang maksimal 255 karakter.',
+            'value.numeric' => 'Masukkan nominal harga yang valid (contoh: 15000 atau 15.000).',
+            'value.min' => 'Nominal harga tidak boleh negatif.',
+            'value.max' => 'Nilai melebihi batas maksimum yang diizinkan.',
         ]);
         if ($validator->fails()) {
             $this->addError('value', $validator->errors()->first('value'));
@@ -491,27 +475,29 @@ class MealAllowanceWorkspace extends Component
             $deletedEntry?->delete();
 
             $oldRowCount = (int) $table->row_count;
+            $maxExistingRow = (int) (MealAllowanceEntry::where('meal_allowance_table_id', $table->id)->max('row_number') ?? 0);
+            $shiftUpper = max($oldRowCount, $maxExistingRow);
             $followingQuery = MealAllowanceEntry::where('monthly_workspace_id', $workspace->id)
                 ->where('meal_allowance_table_id', $table->id)
                 ->where('row_number', '>', $rowNumber)
-                ->where('row_number', '<=', $oldRowCount);
+                ->where('row_number', '<=', $shiftUpper);
             $shiftedRows = (clone $followingQuery)->count();
-            $offset = $oldRowCount + 1;
-            $followingQuery->update([
-                'row_number' => DB::raw('row_number + ' . $offset),
-                'updated_at' => now(),
-            ]);
-            MealAllowanceEntry::where('monthly_workspace_id', $workspace->id)
-                ->where('meal_allowance_table_id', $table->id)
-                ->where('row_number', '>', $rowNumber + $offset)
-                ->where('row_number', '<=', $oldRowCount + $offset)
-                ->update([
-                    'row_number' => DB::raw('row_number - ' . ($offset + 1)),
-                    'updated_at' => now(),
-                ]);
+            if ($shiftedRows > 0) {
+                $offset = $shiftUpper + 10;
+                $followingQuery->increment('row_number', $offset);
+                MealAllowanceEntry::where('monthly_workspace_id', $workspace->id)
+                    ->where('meal_allowance_table_id', $table->id)
+                    ->where('row_number', '>', $rowNumber + $offset)
+                    ->where('row_number', '<=', $shiftUpper + $offset)
+                    ->decrement('row_number', $offset + 1);
+            }
 
-            $table->row_count = $oldRowCount - 1;
-            $table->save();
+            // Preserve at least 1 row so the table never collapses to zero editable rows
+            $newRowCount = $oldRowCount > 1 ? ($oldRowCount - 1) : 1;
+            if ($newRowCount !== $oldRowCount) {
+                $table->row_count = $newRowCount;
+                $table->save();
+            }
 
             $tableCacheKey = $this->tableVersionCacheKey($workspace->id, $table->id);
             $tableVersions = Cache::get($tableCacheKey, []);
@@ -553,22 +539,11 @@ class MealAllowanceWorkspace extends Component
             ];
         });
 
-        $tableIndex = collect($this->tables)->search(fn (array $item) => (int) $item['id'] === (int) $result['table_id']);
-        abort_if($tableIndex === false, 404);
-        array_splice($this->tables[$tableIndex]['rows'], $index, 1);
-        foreach ($this->tables[$tableIndex]['rows'] as $rowIndex => &$row) {
-            $row['row_number'] = $rowIndex + 1;
-        }
-        unset($row);
-        $this->tables[$tableIndex]['row_count'] = $result['row_count'];
-        $this->tables[$tableIndex]['total'] = $result['total'];
-        foreach ($result['versions'] as $fullKey => $version) {
-            $this->cellVersions[$fullKey] = (int) $version;
-        }
-        if ($tableIndex === 0) {
-            $this->rows = $this->tables[0]['rows'];
-            $this->total = $this->tables[0]['total'];
-        }
+        \App\Services\CompanyAnalyticsService::invalidateCache($workspace->year_id);
+        // Reload fresh DB rows & Cache versions so Livewire morph never reverts
+        // cells saved previously via the fast JSON endpoint.
+        $this->loadRows();
+        $this->resetValidation();
         \App\Support\RealtimeBroadcaster::afterResponse(new MealAllowanceUpdated(
             workspaceId: $workspace->id,
             tableId: $result['table_id'],
@@ -708,26 +683,7 @@ class MealAllowanceWorkspace extends Component
 
     private function normalizePrice(string $value): string
     {
-        $value = str_ireplace(['Rp', ' '], '', trim($value));
-        if ($value === '') {
-            return '';
-        }
-
-        if (str_contains($value, ',')) {
-            $value = str_replace('.', '', $value);
-            return str_replace(',', '.', $value);
-        }
-
-        if (substr_count($value, '.') === 1) {
-            $decimalPlaces = strlen(substr(strrchr($value, '.'), 1));
-            if ($decimalPlaces !== 2) {
-                return str_replace('.', '', $value);
-            }
-        } elseif (substr_count($value, '.') > 1) {
-            return str_replace('.', '', $value);
-        }
-
-        return $value;
+        return app(MealAllowancePersistenceService::class)->normalizePrice($value);
     }
 
     private function ensureInitialTable(MonthlyWorkspace $workspace): void

@@ -59,26 +59,38 @@ class MealAllowancePersistenceService
 
     public function normalizePrice(string $value): string
     {
-        $value = str_ireplace(['Rp', ' '], '', trim($value));
-        if ($value === '') {
+        // Strip standard and non-breaking spaces (e.g. Intl.NumberFormat / copy-paste)
+        $clean = preg_replace('/[\s\x{00A0}]+/u', '', trim($value)) ?? trim($value);
+        if ($clean === '') {
             return '';
         }
 
-        if (str_contains($value, ',')) {
-            $value = str_replace('.', '', $value);
-            return str_replace(',', '.', $value);
+        // Strip currency prefixes like "Rp", "Rp.", "IDR" before dot/comma logic
+        $clean = preg_replace('/^(?:rp\.?|idr)+/i', '', $clean) ?? $clean;
+        // Strip Indonesian trailing currency suffix like ",-" or "/-" without touching negative numbers
+        $clean = preg_replace('/(?<=\d)(?:,|\/)?-+$/', '', $clean) ?? $clean;
+        if ($clean === '') {
+            return '';
         }
 
-        if (substr_count($value, '.') === 1) {
-            $decimalPlaces = strlen(substr(strrchr($value, '.'), 1));
-            if ($decimalPlaces !== 2) {
-                return str_replace('.', '', $value);
+        if (str_contains($clean, ',')) {
+            if (!str_contains($clean, '.') && preg_match('/^\d{1,3}(?:,\d{3})+$/', $clean)) {
+                return str_replace(',', '', $clean);
             }
-        } elseif (substr_count($value, '.') > 1) {
-            return str_replace('.', '', $value);
+            $clean = str_replace('.', '', $clean);
+            return str_replace(',', '.', $clean);
         }
 
-        return $value;
+        if (substr_count($clean, '.') === 1) {
+            $decimalPlaces = strlen(substr(strrchr($clean, '.'), 1));
+            if ($decimalPlaces !== 2) {
+                return str_replace('.', '', $clean);
+            }
+        } elseif (substr_count($clean, '.') > 1) {
+            return str_replace('.', '', $clean);
+        }
+
+        return $clean;
     }
 
     /**
@@ -116,7 +128,7 @@ class MealAllowancePersistenceService
             abort_unless(is_int($index) || ctype_digit((string) $index), 422, 'Baris Uang Makan tidak valid.');
             abort_unless(is_string($field) && in_array($field, self::EDITABLE_FIELDS, true), 422, 'Kolom Uang Makan tidak valid.');
             abort_unless(is_int($tableId) || ctype_digit((string) $tableId), 422, 'Tabel Uang Makan tidak valid.');
-            abort_unless(is_string($value), 422, 'Nilai Uang Makan tidak valid.');
+            abort_unless($value === null || is_string($value), 422, 'Nilai Uang Makan tidak valid.');
 
             $index = (int) $index;
             $tableId = (int) $tableId;
@@ -126,7 +138,7 @@ class MealAllowancePersistenceService
             abort_if(isset($seen[$key]), 422, 'Perubahan sel Uang Makan ganda tidak valid.');
             $seen[$key] = true;
 
-            $value = trim($value);
+            $value = trim((string) ($value ?? ''));
             $validationValue = $field === 'price' && $value !== ''
                 ? $this->normalizePrice($value)
                 : ($value === '' ? null : $value);
@@ -134,12 +146,12 @@ class MealAllowancePersistenceService
                 'purchase_date' => ['nullable', 'string', 'max:50'],
                 'item_name' => ['nullable', 'string', 'max:255'],
                 'quantity_kg' => ['nullable', 'string', 'max:50'],
-                'price' => ['nullable', 'numeric', 'min:0'],
+                'price' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
             };
             $validator = Validator::make(['value' => $validationValue], ['value' => $rules], [
-                'value.numeric' => 'Masukkan angka yang valid.',
-                'value.min' => 'Nilai tidak boleh negatif.',
-                'value.max' => 'Nilai melebihi panjang yang diizinkan.',
+                'value.numeric' => 'Masukkan nominal harga yang valid (contoh: 15000 atau 15.000).',
+                'value.min' => 'Nominal harga tidak boleh negatif.',
+                'value.max' => 'Nilai melebihi batas maksimum yang diizinkan.',
             ]);
             if ($validator->fails()) {
                 return [
@@ -325,6 +337,9 @@ class MealAllowancePersistenceService
                     ->pluck('total', 'meal_allowance_table_id')
                     ->all()
                 : [];
+            foreach ($tableIds as $tid) {
+                $totals[$tid] = (float) ($totals[$tid] ?? 0);
+            }
 
             $saved = array_map(static function (array $change) use ($totals): array {
                 $change['table_total'] = (float) ($totals[$change['table_id']] ?? 0);

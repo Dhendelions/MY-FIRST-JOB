@@ -27,10 +27,17 @@
     }
 
     function normalizePriceString(raw) {
-        let val = String(raw ?? '').replace(/rp/gi, '').replace(/\s+/g, '').trim();
+        let val = String(raw ?? '').replace(/[\s\u00A0]+/g, '').trim();
+        if (val === '') return '';
+
+        val = val.replace(/^(?:rp\.?|idr)+/i, '');
+        val = val.replace(/(?<=\d)(?:,|\/)?-+$/, '');
         if (val === '') return '';
 
         if (val.includes(',')) {
+            if (!val.includes('.') && /^\d{1,3}(?:,\d{3})+$/.test(val)) {
+                return val.replace(/,/g, '');
+            }
             val = val.replace(/\./g, '').replace(',', '.');
             return val;
         }
@@ -209,6 +216,14 @@
 
             syncFromDom() {
                 if (!this.$el) return;
+                if ($wire && $wire.cellVersions && typeof $wire.cellVersions === 'object') {
+                    Object.entries($wire.cellVersions).forEach(([k, v]) => {
+                        const numVer = Number(v || 0);
+                        if (numVer > Number(this.cellVersions[k] || 0)) {
+                            this.cellVersions[k] = numVer;
+                        }
+                    });
+                }
                 this.$el.querySelectorAll('td[data-meal-field][data-meal-index][data-meal-table-id]').forEach((td) => {
                     const tid = td.dataset.mealTableId;
                     const idx = td.dataset.mealIndex;
@@ -510,7 +525,15 @@
                 if (!Object.keys(this.failedInvalidChanges).length && this.saveState !== 'error') {
                     this.saveMessage = '';
                 }
-                this.$nextTick(() => this.$refs.formulaBar?.focus({ preventScroll: true }));
+                this.$nextTick(() => {
+                    const bar = this.$refs.formulaBar;
+                    if (bar && typeof bar.focus === 'function') {
+                        bar.focus({ preventScroll: true });
+                        if (field && typeof bar.select === 'function') {
+                            bar.select();
+                        }
+                    }
+                });
             },
 
             recomputeOptimisticTableTotal(tableId) {
@@ -563,7 +586,9 @@
                     coord: this.activeCoord,
                     previous_raw: prevRaw !== undefined ? prevRaw : '',
                 };
-                this.originalValue = this.selectedField === 'price' && value !== '' ? formatPriceCellDisplay(value) : value;
+                const formattedVal = this.selectedField === 'price' && value !== '' ? formatPriceCellDisplay(value) : value;
+                this.activeValue = formattedVal;
+                this.originalValue = formattedVal;
                 this.saveState = 'saving';
                 this.saveMessage = '';
                 if (opts.immediate) {
@@ -572,7 +597,7 @@
                         this.saveTimer = null;
                     }
                     // Start save immediately unless another fetch is already in flight
-                    if (!this.savePromise) {
+                    if (!this.activeFlushPromise) {
                         this.flushPendingChanges();
                     }
                 } else {
@@ -663,13 +688,19 @@
                     let overallSuccess = true;
                     while (Object.keys(this.pendingChanges).length > 0) {
                         const batchEntries = Object.entries(this.pendingChanges);
-                        const changes = batchEntries.map(([, item]) => ({
-                            index: item.index,
-                            field: item.field,
-                            value: item.value,
-                            table_id: item.table_id,
-                            expected_version: item.expected_version,
-                        }));
+                        const changes = batchEntries.map(([k, item]) => {
+                            const latestKnownVer = Number(this.cellVersions[k] ?? 0);
+                            const effectiveVer = item.expected_version !== null && item.expected_version !== undefined
+                                ? Math.max(Number(item.expected_version), latestKnownVer)
+                                : latestKnownVer;
+                            return {
+                                index: item.index,
+                                field: item.field,
+                                value: item.value,
+                                table_id: item.table_id,
+                                expected_version: effectiveVer,
+                            };
+                        });
 
                         this.saveState = 'saving';
                         if (!Object.keys(this.failedInvalidChanges).length) {
@@ -829,7 +860,7 @@
             },
 
             async saveActiveCell() {
-                this.queueActiveCell();
+                this.queueActiveCell({ immediate: true });
                 return this.flushPendingChanges();
             },
 
@@ -840,26 +871,67 @@
                 this.selectedTableId = null;
                 this.canEdit = false;
                 this.isRowMutation = true;
+                this.saveState = 'saving';
+                this.saveMessage = '';
                 try {
                     await $wire.addRow(tableId);
+                    this.cellsMap = {};
                     this.$nextTick(() => this.syncFromDom());
+                    this.saveState = Object.keys(this.failedInvalidChanges).length ? 'error' : 'saved';
+                } catch (error) {
+                    this.saveState = 'error';
+                    this.saveMessage = 'Gagal menambahkan baris baru. Silakan coba lagi.';
+                    console.error('Gagal menambah baris Uang Makan:', error);
                 } finally {
                     this.isRowMutation = false;
                 }
             },
 
             async deleteRow(tableId, index) {
-                if (this.isLocked || this.isRowMutation || !(await this.saveActiveCell())) return;
+                if (this.isLocked || this.isRowMutation) return;
                 if (!window.confirm(this.deleteConfirmMessage)) return;
+
+                // Discard any local pending/invalid edits on the row being deleted so
+                // deleting a row never fails or gets blocked by an unsaved edit inside it.
+                const rowPrefix = tableId + ':' + index + ':';
+                if (Number(this.selectedTableId) === Number(tableId) && Number(this.selectedIndex) === Number(index)) {
+                    this.isFormulaFocused = false;
+                    this.selectedIndex = null;
+                    this.selectedField = null;
+                    this.selectedTableId = null;
+                    this.canEdit = false;
+                } else {
+                    this.queueActiveCell({ immediate: true });
+                }
+                Object.keys(this.pendingChanges).forEach((k) => {
+                    if (k.startsWith(rowPrefix)) delete this.pendingChanges[k];
+                });
+                Object.keys(this.failedInvalidChanges).forEach((k) => {
+                    if (k.startsWith(rowPrefix)) delete this.failedInvalidChanges[k];
+                });
+
+                await this.flushPendingChanges();
+
                 this.selectedIndex = null;
                 this.selectedField = null;
                 this.selectedTableId = null;
                 this.canEdit = false;
                 this.isRowMutation = true;
+                this.saveState = 'saving';
+                this.saveMessage = '';
                 try {
                     await $wire.deleteRow(index, tableId);
                     this.cellsMap = {};
+                    const tablePrefix = tableId + ':';
+                    Object.keys(this.cellVersions).forEach((k) => {
+                        if (k.startsWith(tablePrefix)) delete this.cellVersions[k];
+                    });
                     this.$nextTick(() => this.syncFromDom());
+                    this.saveState = Object.keys(this.failedInvalidChanges).length ? 'error' : 'saved';
+                } catch (error) {
+                    this.saveState = 'error';
+                    this.saveMessage = 'Gagal menghapus baris. Periksa koneksi dan coba lagi.';
+                    console.error('Gagal menghapus baris Uang Makan:', error);
                 } finally {
                     this.isRowMutation = false;
                 }

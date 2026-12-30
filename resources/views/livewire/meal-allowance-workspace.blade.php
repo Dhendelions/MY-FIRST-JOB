@@ -41,12 +41,17 @@
             height: 32px;
             padding: 2px 6px;
             box-sizing: border-box;
-            border-right: 1px solid #d8e5f0;
-            border-bottom: 1px solid #d8e5f0;
-            background-clip: padding-box;
+            border-right: 1px solid var(--meal-border, #a8bdd0);
+            border-bottom: 1px solid var(--meal-border, #a8bdd0);
             overflow: hidden;
             white-space: nowrap;
             text-overflow: ellipsis;
+        }
+        .meal-sheet-table tr > *:first-child {
+            border-left: 1px solid var(--meal-border, #a8bdd0);
+        }
+        .meal-sheet-table thead tr:first-child > * {
+            border-top: 1px solid var(--meal-border, #a8bdd0);
         }
         .meal-sheet-table .meal-corner,
         .meal-sheet-table .meal-row-number-header,
@@ -62,30 +67,33 @@
             user-select: none;
         }
         /* Keep the two row-label headers visible in the scroll viewport.  The
-           explicit backgrounds prevent the first data column from bleeding
-           through while the table is scrolled horizontally. */
+           explicit backgrounds and inset hairline shadows prevent borders from
+           vanishing at fractional DPI or when scrolling horizontally/vertically. */
         .meal-sheet-table .meal-corner {
             top: 0;
-            z-index: 60;
+            z-index: 65;
             padding: 0;
             background: var(--meal-column-label);
             color: var(--meal-header-text);
+            box-shadow: inset 1px 1px 0 var(--meal-border, #a8bdd0), inset -1px -1px 0 var(--meal-border, #a8bdd0);
         }
         .meal-sheet-table .meal-row-number-header {
             top: 24px;
-            z-index: 60;
+            z-index: 64;
             height: 34px;
             background: var(--meal-header);
             color: #fff;
             font-size: 11px;
             font-weight: 700;
+            box-shadow: inset 1px 0 0 var(--meal-border, #a8bdd0), inset -1px -1px 0 var(--meal-border, #a8bdd0);
         }
         .meal-sheet-table .meal-row-number {
-            z-index: 20;
+            z-index: 40;
             background: var(--meal-cell);
             color: #64748b;
             font-size: 11px;
             font-weight: 600;
+            box-shadow: inset 1px 0 0 var(--meal-border, #a8bdd0), inset -1px 0 0 var(--meal-border, #a8bdd0), inset 0 -1px 0 var(--meal-border, #a8bdd0);
         }
         .meal-sheet-table .meal-row-number button {
             background: transparent;
@@ -98,16 +106,17 @@
         .meal-sheet-table .meal-column-letter {
             position: sticky;
             top: 0;
-            z-index: 30;
+            z-index: 56;
             height: 24px;
             padding: 0 4px;
             background: #fff;
             color: #64748b;
-            border-color: #d8e5f0;
+            border-color: var(--meal-border, #a8bdd0);
             font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
             font-size: 11px;
             font-weight: 700;
             text-align: center;
+            box-shadow: inset 0 1px 0 var(--meal-border, #a8bdd0), inset -1px -1px 0 var(--meal-border, #a8bdd0);
         }
         .meal-sheet-table .meal-column-letter.meal-core-column {
             background: var(--meal-column-label);
@@ -116,7 +125,7 @@
         .meal-sheet-table .meal-data-header {
             position: sticky;
             top: 24px;
-            z-index: 25;
+            z-index: 55;
             height: 34px;
             background: #fff;
             color: #142b4a;
@@ -124,15 +133,19 @@
             font-family: Calibri, 'Segoe UI', Inter, Arial, sans-serif;
             font-size: 13px;
             font-weight: 700;
+            box-shadow: inset -1px -1px 0 var(--meal-border, #a8bdd0);
         }
         .meal-sheet-table .meal-data-header.meal-core-column {
             background: var(--meal-header);
             color: #fff;
         }
-        .meal-sheet-table .meal-column-letter.meal-frozen,
+        .meal-sheet-table .meal-column-letter.meal-frozen {
+            left: 48px;
+            z-index: 58;
+        }
         .meal-sheet-table .meal-data-header.meal-frozen {
             left: 48px;
-            z-index: 50;
+            z-index: 57;
         }
         .meal-sheet-table .meal-cell {
             height: 38px;
@@ -186,13 +199,21 @@
             position: sticky;
             left: 48px;
             z-index: 15;
-            background-clip: padding-box;
         }
-        .meal-sheet-table tbody .meal-cell.meal-frozen { z-index: 35; }
+        .meal-sheet-table tbody .meal-cell.meal-frozen {
+            z-index: 35;
+        }
+        .meal-sheet-table tbody .meal-cell.meal-frozen:not(.is-selected):not(.is-meal-cell-invalid):not(.is-meal-remote-editing) {
+            box-shadow: inset -1px 0 0 var(--meal-border, #a8bdd0), inset 0 -1px 0 var(--meal-border, #a8bdd0);
+        }
         .meal-sheet-table tbody .meal-cell.meal-frozen.is-selected {
             position: sticky;
             left: 48px;
             z-index: 36;
+        }
+        .meal-sheet-table .meal-total-row th,
+        .meal-sheet-table .meal-total-row td {
+            height: 40px;
         }
         .meal-sheet-table .meal-total-row .meal-total-main {
             height: 40px;
@@ -221,7 +242,7 @@
             --meal-cell-alt: #e3eff8;
             --meal-hover: #d5eafa;
             --meal-total: #386e87;
-            --meal-border: #b7c8d6;
+            --meal-border: #a8bdd0;
         }
         .meal-block.meal-theme-dark {
             --meal-header: #173b63;
@@ -231,7 +252,7 @@
             --meal-cell-alt: #dce7f2;
             --meal-hover: #cadbec;
             --meal-total: #173b63;
-            --meal-border: #9fb4ca;
+            --meal-border: #95abc2;
         }
         .meal-block .meal-sheet-table th,
         .meal-block .meal-sheet-table td {
@@ -240,6 +261,7 @@
         .meal-add-table {
             display: inline-flex;
             align-items: center;
+            justify-content: center;
             gap: 5px;
             height: 27px;
             padding: 0 9px;
@@ -252,8 +274,9 @@
             cursor: pointer;
             white-space: nowrap;
         }
-        .meal-add-table:hover { background: #eff6ff; border-color: #64748b; }
-        .meal-add-table:disabled { opacity: .55; cursor: not-allowed; }
+        .meal-add-table:hover:not(:disabled) { background: #eff6ff; border-color: #64748b; }
+        .meal-add-table.is-busy:disabled { opacity: .7; cursor: wait; }
+        .meal-add-table.is-locked:disabled { opacity: .55; cursor: not-allowed; }
         .meal-formula-input:focus {
             outline: none;
             background: #f0f9ff;
@@ -361,17 +384,21 @@
                         <colgroup>
                             <col style="width:48px;min-width:48px;max-width:48px">
                             @foreach($letters as $letter)
-                                <col style="width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;min-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;max-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px">
+                                @php $colWidth = $dataColumns[$letter]['width'] ?? ($letter === 'E' ? 148 : 120); @endphp
+                                <col style="width:{{ $colWidth }}px;min-width:{{ $colWidth }}px;max-width:{{ $colWidth }}px">
                             @endforeach
                         </colgroup>
                         <thead class="meal-sticky-header">
                             <tr>
                                 <th class="meal-corner">#</th>
                                 @foreach($letters as $letter)
-                                    @php $isCoreColumn = in_array($letter, ['A', 'B', 'C', 'D'], true); @endphp
+                                    @php
+                                        $isCoreColumn = in_array($letter, ['A', 'B', 'C', 'D'], true);
+                                        $colWidth = $dataColumns[$letter]['width'] ?? ($letter === 'E' ? 148 : 120);
+                                    @endphp
                                     <th class="meal-column-letter {{ $isCoreColumn ? 'meal-core-column' : '' }} {{ $letter === 'A' ? 'meal-frozen' : '' }}"
                                         wire:key="meal-letter-{{ $table['id'] }}-{{ $letter }}"
-                                        style="width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;min-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;max-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px">
+                                        style="width:{{ $colWidth }}px;min-width:{{ $colWidth }}px;max-width:{{ $colWidth }}px">
                                         {{ $letter }}
                                     </th>
                                 @endforeach
@@ -379,10 +406,13 @@
                             <tr>
                                 <th class="meal-row-number-header">NO</th>
                                 @foreach($letters as $letter)
-                                    @php $column = $dataColumns[$letter] ?? null; @endphp
+                                    @php
+                                        $column = $dataColumns[$letter] ?? null;
+                                        $colWidth = $column['width'] ?? ($letter === 'E' ? 148 : 120);
+                                    @endphp
                                     <th class="meal-data-header {{ isset($column) ? 'meal-core-column' : '' }} {{ $letter === 'A' ? 'meal-frozen' : '' }}"
                                         @click="selectCell('{{ $letter }}1', null, @js($column['title'] ?? ''), null, {{ $table['id'] }}, $el)"
-                                        style="width:{{ $column['width'] ?? 120 }}px;min-width:{{ $column['width'] ?? 120 }}px;max-width:{{ $column['width'] ?? 120 }}px">
+                                        style="width:{{ $colWidth }}px;min-width:{{ $colWidth }}px;max-width:{{ $colWidth }}px">
                                         {{ $column['title'] ?? '' }}
                                     </th>
                                 @endforeach
@@ -421,6 +451,7 @@
                                                 default => '',
                                             };
                                             $coord = $letter . $sheetRow;
+                                            $colWidth = $dataColumns[$letter]['width'] ?? ($letter === 'E' ? 148 : 120);
                                         @endphp
                                         <td wire:key="meal-cell-{{ $table['id'] }}-{{ $coord }}"
                                             @click="selectCell('{{ $coord }}', @js($field), @js($rawValue), @js($field ? $index : null), {{ $table['id'] }}, $el)"
@@ -431,13 +462,13 @@
                                             data-raw-value="{{ $rawValue }}"
                                             data-meal-coordinate="{{ $coord }}"
                                             title="{{ $field ? 'Klik sel, lalu edit melalui formula bar' : '' }}"
-                                            style="width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;min-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;max-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;text-align:{{ in_array($letter, ['C','D'], true) ? 'right' : 'left' }}">
+                                            style="width:{{ $colWidth }}px;min-width:{{ $colWidth }}px;max-width:{{ $colWidth }}px;text-align:{{ in_array($letter, ['C','D'], true) ? 'right' : 'left' }}">
                                             {{ $value }}
                                         </td>
                                     @endforeach
                                 </tr>
                             @endforeach
-                            <tr class="meal-total-row">
+                            <tr class="meal-total-row" wire:key="meal-total-row-{{ $table['id'] }}">
                                 <th class="meal-row-number meal-total-main">{{ $table['row_count'] + 1 }}</th>
                                 @foreach($letters as $letter)
                                     @php
@@ -448,11 +479,16 @@
                                         };
                                         $totalClass = $letter === 'C' ? 'meal-total-label' : ($letter === 'D' ? 'meal-total-price' : '');
                                         $coord = $letter . ($table['row_count'] + 2);
+                                        $colWidth = $dataColumns[$letter]['width'] ?? ($letter === 'E' ? 148 : 120);
                                     @endphp
                                     @if($letter === 'E' && $tableIndex === count($tables) - 1)
                                         <td class="meal-cell meal-total-actions"
-                                            style="width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;min-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;max-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px">
-                                            <button type="button" class="meal-add-table" @click.prevent="addRow({{ $table['id'] }})" :disabled="isLocked || isRowMutation">
+                                            style="width:{{ $colWidth }}px;min-width:{{ $colWidth }}px;max-width:{{ $colWidth }}px">
+                                            <button type="button"
+                                                    class="meal-add-table"
+                                                    :class="{ 'is-locked': isLocked, 'is-busy': !isLocked && isRowMutation }"
+                                                    @click.prevent="addRow({{ $table['id'] }})"
+                                                    :disabled="isLocked || isRowMutation">
                                                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m-7-7h14"></path>
                                                 </svg>
@@ -463,7 +499,7 @@
                                         <td @click="selectCell('{{ $coord }}', null, @js($totalValue), null, {{ $table['id'] }}, $el)"
                                             @if($letter === 'D') data-meal-total-id="{{ $table['id'] }}" @endif
                                             class="meal-cell {{ in_array($letter, ['A', 'B', 'C', 'D'], true) ? 'meal-total-main' : 'meal-empty' }} {{ $letter === 'A' ? 'meal-frozen' : '' }} {{ $totalClass }}"
-                                            style="width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;min-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;max-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px">
+                                            style="width:{{ $colWidth }}px;min-width:{{ $colWidth }}px;max-width:{{ $colWidth }}px">
                                             {{ $totalValue }}
                                         </td>
                                     @endif
@@ -474,10 +510,11 @@
                                 <tr wire:key="meal-empty-row-{{ $table['id'] }}-{{ $gridRow }}">
                                     <th class="meal-row-number">{{ $gridRow - 1 }}</th>
                                     @foreach($letters as $letter)
+                                        @php $colWidth = $dataColumns[$letter]['width'] ?? ($letter === 'E' ? 148 : 120); @endphp
                                         <td wire:key="meal-empty-cell-{{ $table['id'] }}-{{ $letter }}-{{ $gridRow }}"
                                             @click="selectCell('{{ $letter }}{{ $gridRow }}', null, '', null, {{ $table['id'] }}, $el)"
                                             class="meal-cell meal-empty {{ $letter === 'A' ? 'meal-frozen' : '' }}"
-                                            style="width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;min-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px;max-width:{{ $dataColumns[$letter]['width'] ?? 120 }}px">
+                                            style="width:{{ $colWidth }}px;min-width:{{ $colWidth }}px;max-width:{{ $colWidth }}px">
                                         </td>
                                     @endforeach
                                 </tr>

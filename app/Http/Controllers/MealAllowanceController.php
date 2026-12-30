@@ -44,13 +44,21 @@ class MealAllowanceController extends Controller
             'changes' => ['required', 'array', 'max:250'],
             'changes.*.index' => ['required', 'integer', 'min:0'],
             'changes.*.field' => ['required', 'string', 'in:purchase_date,item_name,quantity_kg,price'],
-            'changes.*.value' => ['present', 'string'],
+            'changes.*.value' => ['present', 'nullable', 'string'],
             'changes.*.table_id' => ['required', 'integer', 'min:1'],
             'changes.*.expected_version' => ['nullable', 'integer', 'min:0'],
         ]);
 
+        // Laravel's ConvertEmptyStringsToNull converts "" to null; normalize back to ""
+        // so clearing/deleting any cell works cleanly through the JSON endpoint.
+        $changes = array_map(static function (array $change): array {
+            $change['value'] = (string) ($change['value'] ?? '');
+
+            return $change;
+        }, $validated['changes']);
+
         $workspace = $persistence->authorizeWorkspace((int) $validated['monthly_workspace_id'], $user);
-        $result = $persistence->saveCells($workspace, $user, $validated['changes']);
+        $result = $persistence->saveCells($workspace, $user, $changes);
 
         if ($result['status'] === 'locked') {
             return response()->json($result, 423);
