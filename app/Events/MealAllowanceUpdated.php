@@ -14,6 +14,7 @@ class MealAllowanceUpdated implements ShouldBroadcastNow
 
     /**
      * @param array{id: int, name: string, role: string} $editor
+     * @param array<int, array<string, mixed>> $changes
      */
     public function __construct(
         public int $workspaceId,
@@ -28,6 +29,7 @@ class MealAllowanceUpdated implements ShouldBroadcastNow
         public int $version,
         public array $editor,
         public string $savedAt,
+        public array $changes = [],
     ) {
     }
 
@@ -67,6 +69,7 @@ class MealAllowanceUpdated implements ShouldBroadcastNow
             'version' => $this->version,
             'editor' => $this->editor,
             'saved_at' => $this->savedAt,
+            'changes' => $this->changes,
         ];
     }
 }

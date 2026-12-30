@@ -6,6 +6,8 @@ use App\Models\MonthlyWorkspace;
 use App\Models\MealAllowanceEntry;
 use App\Models\MealAllowanceTable;
 use App\Models\OperationalYear;
+use App\Services\MealAllowancePersistenceService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
@@ -26,6 +28,43 @@ class MealAllowanceController extends Controller
             'opYear' => $opYear,
             'monthlyWorkspace' => $monthlyWorkspace,
         ]);
+    }
+
+    /**
+     * Dedicated lightweight JSON endpoint for fast cell batch saves.
+     * Bypasses Livewire component snapshot serialization/checksum overhead.
+     */
+    public function saveCells(Request $request, MealAllowancePersistenceService $persistence): JsonResponse
+    {
+        $user = Auth::user();
+        abort_unless($user, 401, 'Silakan login terlebih dahulu.');
+
+        $validated = $request->validate([
+            'monthly_workspace_id' => ['required', 'integer', 'min:1'],
+            'changes' => ['required', 'array', 'max:250'],
+            'changes.*.index' => ['required', 'integer', 'min:0'],
+            'changes.*.field' => ['required', 'string', 'in:purchase_date,item_name,quantity_kg,price'],
+            'changes.*.value' => ['present', 'string'],
+            'changes.*.table_id' => ['required', 'integer', 'min:1'],
+            'changes.*.expected_version' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $workspace = $persistence->authorizeWorkspace((int) $validated['monthly_workspace_id'], $user);
+        $result = $persistence->saveCells($workspace, $user, $validated['changes']);
+
+        if ($result['status'] === 'locked') {
+            return response()->json($result, 423);
+        }
+        if ($result['status'] === 'invalid') {
+            return response()->json($result, 422);
+        }
+        if ($result['status'] === 'conflict') {
+            return response()->json($result + [
+                'message' => 'Konflik edit: sel ini baru saja diperbarui pengguna lain.',
+            ], 409);
+        }
+
+        return response()->json($result);
     }
 
     public function exportXlsx(Request $request, int $year, int $month): BinaryFileResponse

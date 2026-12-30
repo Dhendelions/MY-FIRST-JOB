@@ -169,6 +169,11 @@ class EnsureWorkspaceAdminReauthentication
             return SpreadsheetSheet::with('group')->find((int) $sheetId)?->group;
         }
 
+        $monthlyWorkspaceId = $request->input('monthly_workspace_id');
+        if (is_numeric($monthlyWorkspaceId)) {
+            return MonthlyWorkspace::with('group')->find((int) $monthlyWorkspaceId)?->group;
+        }
+
         if (in_array($route?->getName(), ['company.workspace', 'company.month'], true)) {
             $year = (int) $route->parameter('year');
             $month = (int) $route->parameter('month');

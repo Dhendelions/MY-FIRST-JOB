@@ -1792,5 +1792,6 @@
 
     @livewireScripts
     <script src="{{ asset('js/spreadsheet-worksheet.js') }}?v={{ filemtime(public_path('js/spreadsheet-worksheet.js')) }}"></script>
+    <script src="{{ asset('js/meal-allowance-worksheet.js') }}?v={{ filemtime(public_path('js/meal-allowance-worksheet.js')) }}"></script>
 </body>
 </html>

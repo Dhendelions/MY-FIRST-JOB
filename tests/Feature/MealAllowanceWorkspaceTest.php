@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Events\MealAllowanceUpdated;
 use App\Livewire\MealAllowanceWorkspace;
 use App\Models\CompanyActivityLog;
 use App\Models\FisheriesGroup;
@@ -12,6 +13,7 @@ use App\Models\OperationalYear;
 use App\Models\SpreadsheetActivity;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -376,5 +378,147 @@ class MealAllowanceWorkspaceTest extends TestCase
             'id' => $unrelatedEntry->id,
             'meal_allowance_table_id' => $unrelatedTable->id,
         ]);
+    }
+
+    public function test_noop_acknowledgment_validation_feedback_raw_value_and_single_batch_broadcast(): void
+    {
+        Event::fake([MealAllowanceUpdated::class]);
+
+        $owner = User::create([
+            'name' => 'Opt Owner',
+            'email' => 'opt-meal-owner@example.test',
+            'password' => bcrypt('password'),
+            'role' => 'owner',
+        ]);
+        $year = OperationalYear::create([
+            'year' => 2029,
+            'is_active' => true,
+            'is_archived' => false,
+            'created_by' => $owner->id,
+        ]);
+        $group = FisheriesGroup::create([
+            'name' => 'Februari 2029',
+            'category' => 'Bulanan',
+            'invite_code' => 'MEAL-2029-02',
+            'location' => 'Utama',
+            'created_by' => $owner->id,
+            'operational_year' => 2029,
+            'operational_month' => 2,
+        ]);
+        $workspace = MonthlyWorkspace::create([
+            'year_id' => $year->id,
+            'month' => 2,
+            'name' => 'Februari',
+            'group_id' => $group->id,
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($owner);
+        $component = Livewire::test(MealAllowanceWorkspace::class, ['monthlyWorkspaceId' => $workspace->id]);
+        $table = MealAllowanceTable::where('monthly_workspace_id', $workspace->id)->firstOrFail();
+
+        // 1. Batch save dispatches exactly ONE MealAllowanceUpdated event carrying all changes
+        $component->call('saveCells', [
+            ['index' => 0, 'field' => 'purchase_date', 'value' => '02/02/2029', 'table_id' => $table->id, 'expected_version' => 0],
+            ['index' => 0, 'field' => 'item_name', 'value' => 'Ikan Tongkol', 'table_id' => $table->id, 'expected_version' => 0],
+            ['index' => 0, 'field' => 'price', 'value' => 'Rp 35.000', 'table_id' => $table->id, 'expected_version' => 0],
+        ])->assertReturned(fn (array $res): bool => $res['status'] === 'success'
+            && count($res['saved']) === 3
+            && count($res['acknowledged_keys']) === 3);
+
+        Event::assertDispatchedTimes(MealAllowanceUpdated::class, 1);
+        Event::assertDispatched(MealAllowanceUpdated::class, function (MealAllowanceUpdated $event) use ($table) {
+            return $event->tableId === $table->id
+                && count($event->changes) === 3
+                && (float) $event->tableTotal === 35000.0;
+        });
+
+        // 2. Saving identical value (no-op / duplicate submit) returns acknowledged_keys without duplicate DB/log writes
+        $activityCountBefore = CompanyActivityLog::where('action', 'meal_allowance_cell_changed')->count();
+        $component->call('saveCells', [
+            ['index' => 0, 'field' => 'price', 'value' => '35000', 'table_id' => $table->id, 'expected_version' => 1],
+        ])->assertReturned(fn (array $res): bool => $res['status'] === 'success'
+            && $res['saved'] === []
+            && $res['acknowledged_keys'] === ["{$table->id}:0:price"]);
+        $this->assertSame($activityCountBefore, CompanyActivityLog::where('action', 'meal_allowance_cell_changed')->count());
+
+        // 3. Invalid input returns exact error_key and error_message without mutating DB
+        $component->call('saveCells', [
+            ['index' => 0, 'field' => 'price', 'value' => 'bukan-angka', 'table_id' => $table->id, 'expected_version' => 1],
+        ])->assertReturned(fn (array $res): bool => $res['status'] === 'invalid'
+            && $res['error_key'] === "{$table->id}:0:price"
+            && $res['error_message'] === 'Masukkan angka yang valid.');
+        $this->assertDatabaseHas('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'row_number' => 1,
+            'price' => '35000.00',
+        ]);
+
+        // 4. Reopening the workspace renders data-raw-value, saveUrl & external JS controller cleanly
+        $this->get(route('meal-allowance.workspace', [2029, 2]))
+            ->assertOk()
+            ->assertSee('meal-allowance-worksheet.js', false)
+            ->assertSee('mealAllowanceWorkspaceController($wire,', false)
+            ->assertSee(route('meal-allowance.cells.save'), false)
+            ->assertSee('data-raw-value="35000.00"', false)
+            ->assertSee('data-raw-value="Ikan Tongkol"', false)
+            ->assertSee('Coba Simpan Lagi');
+
+        // 5. Direct HTTP JSON save endpoint persists fast & enforces conflict/validation
+        $this->postJson(route('meal-allowance.cells.save'), [
+            'monthly_workspace_id' => $workspace->id,
+            'changes' => [
+                ['index' => 1, 'field' => 'item_name', 'value' => 'Cumi Segar', 'table_id' => $table->id, 'expected_version' => 0],
+                ['index' => 1, 'field' => 'price', 'value' => '55000', 'table_id' => $table->id, 'expected_version' => 0],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath("totals.{$table->id}", 90000);
+
+        $this->assertDatabaseHas('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'row_number' => 2,
+            'item_name' => 'Cumi Segar',
+            'price' => '55000.00',
+        ]);
+
+        // Stale version over HTTP JSON endpoint returns 409 without overwriting
+        $this->postJson(route('meal-allowance.cells.save'), [
+            'monthly_workspace_id' => $workspace->id,
+            'changes' => [
+                ['index' => 1, 'field' => 'price', 'value' => '999999', 'table_id' => $table->id, 'expected_version' => 0],
+            ],
+        ])->assertStatus(409)
+            ->assertJsonPath('status', 'conflict');
+
+        $this->assertDatabaseHas('meal_allowance_entries', [
+            'meal_allowance_table_id' => $table->id,
+            'row_number' => 2,
+            'price' => '55000.00',
+        ]);
+
+        // Locked Admin cannot call /meal-allowance/cells even directly
+        $year->update(['password' => bcrypt('Secret2029')]);
+        $admin = User::create([
+            'name' => 'Meal Admin',
+            'email' => 'meal-admin-http@example.test',
+            'password' => bcrypt('password'),
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+        \App\Models\GroupMember::create([
+            'group_id' => $group->id,
+            'user_id' => $admin->id,
+            'role' => 'admin',
+            'status' => 'Aktif',
+        ]);
+
+        $this->actingAs($admin)
+            ->postJson(route('meal-allowance.cells.save'), [
+                'monthly_workspace_id' => $workspace->id,
+                'changes' => [
+                    ['index' => 1, 'field' => 'item_name', 'value' => 'Blocked', 'table_id' => $table->id, 'expected_version' => 1],
+                ],
+            ])->assertForbidden();
     }
 }

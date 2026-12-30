@@ -47,13 +47,13 @@ class RealtimeBroadcaster
                 if ($cached === null) {
                     $errno = 0;
                     $errstr = '';
-                    $fp = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.05);
+                    $fp = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.03);
                     if (!$fp) {
-                        Cache::put($cacheKey, false, now()->addSeconds(3));
+                        Cache::put($cacheKey, false, now()->addSeconds(10));
                         return;
                     }
                     fclose($fp);
-                    Cache::put($cacheKey, true, now()->addSeconds(2));
+                    Cache::put($cacheKey, true, now()->addSeconds(3));
                 }
             }
         }

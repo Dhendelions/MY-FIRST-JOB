@@ -1799,6 +1799,7 @@
     <?php echo \Livewire\Mechanisms\FrontendAssets\FrontendAssets::scripts(); ?>
 
     <script src="<?php echo e(asset('js/spreadsheet-worksheet.js')); ?>?v=<?php echo e(filemtime(public_path('js/spreadsheet-worksheet.js'))); ?>"></script>
+    <script src="<?php echo e(asset('js/meal-allowance-worksheet.js')); ?>?v=<?php echo e(filemtime(public_path('js/meal-allowance-worksheet.js'))); ?>"></script>
 </body>
 </html>
 <?php /**PATH C:\Users\Crissencio Dheni S\Documents\JOB 1\resources\views/layouts/app.blade.php ENDPATH**/ ?>

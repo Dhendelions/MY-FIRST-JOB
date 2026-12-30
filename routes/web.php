@@ -56,6 +56,8 @@ Route::middleware(['auth', EnsureWorkspaceAdminReauthentication::class, EnsureWo
         ->name('payroll.workspace');
     Route::get('/company/year/{year}/month/{month}/uang-makan', [MealAllowanceController::class, 'workspace'])
         ->name('meal-allowance.workspace');
+    Route::post('/meal-allowance/cells', [MealAllowanceController::class, 'saveCells'])
+        ->name('meal-allowance.cells.save');
     Route::get('/company/year/{year}/month/{month}/uang-makan/export-xlsx', [MealAllowanceController::class, 'exportXlsx'])
         ->name('meal-allowance.export');
     Route::post('/company/year/{year}/unlock', [CompanyYearController::class, 'unlock'])->name('company.year.unlock');

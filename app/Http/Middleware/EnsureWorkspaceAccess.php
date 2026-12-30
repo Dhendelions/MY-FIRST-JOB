@@ -146,6 +146,11 @@ class EnsureWorkspaceAccess
             return FisheriesGroup::find((int) $groupId);
         }
 
+        $monthlyWorkspaceId = $request->input('monthly_workspace_id');
+        if (is_numeric($monthlyWorkspaceId)) {
+            return MonthlyWorkspace::with('group')->find((int) $monthlyWorkspaceId)?->group;
+        }
+
         return null;
     }
 }
