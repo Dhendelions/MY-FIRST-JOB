@@ -282,8 +282,28 @@
             background: #f0f9ff;
             border-color: #7dd3fc;
         }
-        @media (max-width: 640px) {
-            .meal-toolbar-label { display: none; }
+        @media (max-width: 479.98px) {
+            .meal-sheet-table .meal-frozen,
+            .meal-sheet-table thead .meal-frozen,
+            .meal-sheet-table tbody .meal-cell.meal-frozen {
+                position: static !important;
+                left: auto !important;
+            }
+            .meal-sheet-table thead .meal-frozen {
+                position: sticky !important;
+                top: 0;
+            }
+            .meal-sheet-table thead .meal-data-header.meal-frozen {
+                position: sticky !important;
+                top: 24px;
+            }
+            .meal-sheet-table .meal-corner,
+            .meal-sheet-table .meal-row-number-header,
+            .meal-sheet-table .meal-row-number {
+                width: 38px !important;
+                min-width: 38px !important;
+                max-width: 38px !important;
+            }
         }
     </style>
 
@@ -297,12 +317,12 @@
         ];
     @endphp
 
-    <div class="h-10 bg-white border-b border-slate-200 px-3 flex items-center gap-2 text-xs shrink-0 shadow-2xs formula-bar-container"
+    <div class="h-auto md:h-10 py-1.5 md:py-0 bg-white border-b border-slate-200 px-2.5 sm:px-3 flex flex-wrap md:flex-nowrap items-center gap-1.5 sm:gap-2 text-xs shrink-0 shadow-2xs formula-bar-container"
          style="position:sticky;top:0;z-index:70;border-top:2px solid #059669;">
-        <div class="w-16 h-7 bg-slate-100 border border-slate-300 rounded flex items-center justify-center font-mono font-bold text-slate-800 shadow-inner shrink-0"
+        <div class="w-12 sm:w-16 h-7 bg-slate-100 border border-slate-300 rounded flex items-center justify-center font-mono font-bold text-slate-800 shadow-inner shrink-0"
              x-text="activeCoord">A1</div>
-        <div class="px-1.5 font-mono font-bold italic text-slate-400 select-none shrink-0">fx</div>
-        <span class="w-px h-5 bg-slate-200 shrink-0"></span>
+        <div class="px-1 sm:px-1.5 font-mono font-bold italic text-slate-400 select-none shrink-0">fx</div>
+        <span class="hidden sm:block w-px h-5 bg-slate-200 shrink-0"></span>
         <input type="text"
                x-ref="formulaBar"
                x-model="activeValue"
@@ -314,16 +334,17 @@
                @blur="handleFormulaBlur()"
                :readonly="!canEdit || isLocked"
                :placeholder="canEdit ? 'Masukkan nilai di sini, lalu tekan Enter' : 'Pilih sel yang bisa diedit untuk memasukkan nilai'"
-               class="meal-formula-input flex-1 min-w-0 h-7 px-2.5 bg-transparent border border-transparent rounded text-slate-800 font-mono text-xs">
+               class="meal-formula-input flex-1 min-w-0 h-7 px-2 sm:px-2.5 bg-transparent border border-transparent rounded text-slate-800 font-mono text-xs">
 
         <div x-show="remoteTypingSummary" x-cloak class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-medium shrink-0 max-w-[220px] truncate">
             <span class="w-1.5 h-1.5 rounded-full bg-violet-500 animate-pulse shrink-0"></span>
             <span class="truncate" x-text="remoteTypingSummary"></span>
         </div>
 
+        <div class="order-last md:order-none w-full md:w-auto md:contents flex items-center gap-1.5 overflow-x-auto pt-1 md:pt-0 border-t border-slate-100 md:border-t-0">
         <a href="{{ route('company.workspace', [$workspaceYear, $workspaceMonth]) }}"
            @click.prevent="navigateTo($el.href)"
-           class="px-2.5 py-1 rounded-lg bg-[#142B4A] hover:bg-[#1D3A63] text-white text-[11px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors">
+           class="px-2.5 py-1 rounded-lg bg-[#142B4A] hover:bg-[#1D3A63] text-white text-[11px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
             </svg>
@@ -332,7 +353,7 @@
         @if(auth()->user()?->isOwner())
             <a href="{{ route('payroll.workspace', [$workspaceYear, $workspaceMonth, 'absensi']) }}"
                @click.prevent="navigateTo($el.href)"
-               class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors">
+               class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path>
                 </svg>
@@ -341,14 +362,15 @@
         @endif
         <a href="{{ route('meal-allowance.export', [$workspaceYear, $workspaceMonth]) }}"
            @click.prevent="navigateTo($el.href)"
-           class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold flex items-center gap-1.5 shrink-0"
+           class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
            title="Unduh backup Uang Makan dalam format Excel">
             <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
             </svg>
             <span class="meal-toolbar-label">Backup Spreadsheet</span>
         </a>
-        <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border shrink-0"
+        </div>
+        <div class="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-[11px] font-medium border shrink-0"
              :class="{
                 'bg-emerald-50 text-emerald-700 border-emerald-200/60': saveState === 'saved',
                 'bg-amber-50 text-amber-700 border-amber-200': saveState === 'saving',

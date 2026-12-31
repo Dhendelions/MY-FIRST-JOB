@@ -95,7 +95,7 @@
     ], fn ($v) => $v !== null && $v !== '');
 @endphp
 
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6"
+<div class="w-full max-w-7xl min-w-0 mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-4 sm:space-y-6"
      x-data="{
         filterLoading: false,
         periodPickerMode: '{{ in_array($periodMode, ['month_range', 'date_range'], true) ? $periodMode : 'month' }}',
@@ -702,7 +702,7 @@
                         <span class="text-[11px] font-mono text-slate-500">{{ $borSum['batches_count'] ?? 0 }} Batch</span>
                     </div>
 
-                    <div class="grid grid-cols-3 gap-3">
+                    <div class="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2.5 sm:gap-3">
                         <div class="p-3 rounded-xl bg-emerald-50/40 border border-emerald-200/70 space-y-0.5">
                             <span class="text-[10px] font-bold uppercase text-emerald-800">Total Output</span>
                             <div class="text-base font-black {{ $borHas ? 'text-emerald-900' : 'text-slate-400' }} font-mono tabular-nums">{{ $fmtKg($borSum['total_output_kg'] ?? 0, $borHas) }}</div>
@@ -912,7 +912,7 @@
 
         <!-- Historical Financial & Production Charts (Meaningful Jan-Dec / Multi-Year Comparison) -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+            <div class="min-w-0 bg-white p-4 sm:p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <h3 class="text-sm font-bold text-slate-900">Tren Keuangan Bulanan ({{ $scopeLabel }})</h3>
@@ -924,7 +924,8 @@
                         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block"></span> Cost+Payroll</span>
                     </div>
                 </div>
-                <div class="h-48 flex items-end gap-1.5 pt-4 border-b border-slate-200 px-1">
+                <div class="overflow-x-auto">
+                <div class="h-48 min-w-[380px] sm:min-w-0 flex items-end gap-1.5 pt-4 border-b border-slate-200 px-1">
                     @foreach($monthly as $m)
                         @php
                             $hOmset = round(($m['financial']['omset'] / $maxMonthFinBar) * 100, 1);
@@ -941,9 +942,10 @@
                         </div>
                     @endforeach
                 </div>
+                </div>
             </div>
 
-            <div class="bg-white p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+            <div class="min-w-0 bg-white p-4 sm:p-5 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <h3 class="text-sm font-bold text-slate-900">Tren Produksi Bulanan ({{ $scopeLabel }})</h3>
@@ -954,7 +956,8 @@
                         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-teal-600 inline-block"></span> Finished Goods (Kg)</span>
                     </div>
                 </div>
-                <div class="h-48 flex items-end gap-1.5 pt-4 border-b border-slate-200 px-1">
+                <div class="overflow-x-auto">
+                <div class="h-48 min-w-[340px] sm:min-w-0 flex items-end gap-1.5 pt-4 border-b border-slate-200 px-1">
                     @foreach($monthly as $m)
                         @php
                             $hRmKg = round(($m['operational']['rm_kg'] / $maxMonthProdBar) * 100, 1);
@@ -968,6 +971,7 @@
                             <span class="text-[10px] font-mono text-slate-500">{{ substr($m['name'], 0, 3) }}</span>
                         </div>
                     @endforeach
+                </div>
                 </div>
             </div>
         </div>
@@ -1400,8 +1404,8 @@
 
         <!-- 4 Visualizations -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div class="bg-white p-6 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
-                <div class="flex items-center justify-between">
+            <div class="min-w-0 bg-white p-4 sm:p-6 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <h3 class="text-sm font-bold text-slate-900">1. Tren Payroll Bulanan ({{ $payrollData['year'] }})</h3>
                         <p class="text-xs text-slate-500">Perbandingan total biaya tercatat vs payroll yang sudah terbayar</p>
@@ -1411,7 +1415,8 @@
                         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block"></span> Terbayar</span>
                     </div>
                 </div>
-                <div class="h-52 flex items-end gap-1.5 pt-4 border-b border-slate-200 px-1">
+                <div class="overflow-x-auto">
+                <div class="h-52 min-w-[360px] sm:min-w-0 flex items-end gap-1.5 pt-4 border-b border-slate-200 px-1">
                     @foreach($trends as $pt)
                         @php
                             $hCost = $maxTrendCost > 0 ? round(($pt['total_cost'] / $maxTrendCost) * 100, 1) : 0;
@@ -1428,9 +1433,10 @@
                         </div>
                     @endforeach
                 </div>
+                </div>
             </div>
 
-            <div class="bg-white p-6 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+            <div class="min-w-0 bg-white p-4 sm:p-6 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
                 <div>
                     <h3 class="text-sm font-bold text-slate-900">2. Distribusi Komponen Biaya Payroll</h3>
                     <p class="text-xs text-slate-500">Proporsi gaji pokok, tunjangan, bonus, borongan, THR &amp; potongan ({{ $scopeLabel }})</p>
@@ -1482,8 +1488,8 @@
                 </div>
             </div>
 
-            <div class="bg-white p-6 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
-                <div class="flex items-center justify-between">
+            <div class="min-w-0 bg-white p-4 sm:p-6 rounded-xl border border-slate-200/60 shadow-2xs space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <h3 class="text-sm font-bold text-slate-900">4. Tren Jumlah Karyawan ({{ $payrollData['year'] }})</h3>
                         <p class="text-xs text-slate-500">Jumlah karyawan reguler &amp; pekerja borongan per bulan</p>
@@ -1493,7 +1499,8 @@
                         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-emerald-400 inline-block"></span> Borongan</span>
                     </div>
                 </div>
-                <div class="h-44 flex items-end gap-1.5 pt-4 border-b border-slate-200 px-1">
+                <div class="overflow-x-auto">
+                <div class="h-44 min-w-[340px] sm:min-w-0 flex items-end gap-1.5 pt-4 border-b border-slate-200 px-1">
                     @foreach($empTrends as $et)
                         @php
                             $hTot = $maxEmpTrend > 0 ? round(($et['total_employees'] / $maxEmpTrend) * 100, 1) : 0;
@@ -1506,6 +1513,7 @@
                             </span>
                         </div>
                     @endforeach
+                </div>
                 </div>
             </div>
         </div>
@@ -1819,7 +1827,8 @@
                     </div>
                 </div>
 
-                <div class="relative pt-8 pb-2">
+                <div class="overflow-x-auto">
+                <div class="relative pt-8 pb-2 min-w-[340px] sm:min-w-0">
                     <div class="relative h-56 border-b border-slate-200 flex items-end gap-1.5 sm:gap-2 px-1">
                         @if($mAvgLine > 0)
                             <div class="absolute inset-x-0 border-t-2 border-dashed border-slate-400/80 pointer-events-none z-10"
@@ -1862,6 +1871,7 @@
                             </div>
                         @endforeach
                     </div>
+                </div>
                 </div>
             </div>
 
@@ -2082,7 +2092,8 @@
                         <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-xs bg-teal-500 inline-block"></span> Laba Bersih</span>
                     </div>
                 </div>
-                <div class="h-44 flex items-end gap-6 pt-4 border-b border-slate-200 px-4">
+                <div class="overflow-x-auto">
+                <div class="h-44 flex items-end gap-6 pt-4 border-b border-slate-200 px-4 min-w-max sm:min-w-0">
                     @foreach($comparisonList as $c)
                         @php
                             $cOmset = (float) ($c['financial']['total_omset'] ?? 0);
@@ -2098,6 +2109,7 @@
                             <span class="text-xs font-bold font-mono text-slate-800">{{ $c['year'] }}</span>
                         </div>
                     @endforeach
+                </div>
                 </div>
             </div>
         @endif

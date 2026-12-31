@@ -1001,10 +1001,10 @@
          x-transition:leave="transition-opacity ease-linear duration-300"
          x-transition:leave-start="opacity-100"
          x-transition:leave-end="opacity-0"
-         class="fixed inset-0 bg-slate-900/80 z-40 lg:hidden"
+         class="fixed inset-0 bg-slate-900/75 backdrop-blur-[1px] z-[110] lg:hidden"
          @click="mobileSidebarOpen = false" x-cloak></div>
 
-    <!-- SIDEBAR KIRI (Navy Blue with Gentle Gradient, Resizable & Collapsible on Desktop) -->
+    <!-- SIDEBAR KIRI (Mobile Off-Canvas Drawer <1024px; Desktop Fixed/Resizable >=1024px) -->
     <aside :class="[
                mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full',
                isResizingSidebar ? 'transition-none' : 'transition-[width,transform] duration-200 ease-in-out'
@@ -1014,7 +1014,7 @@
                    ? 'width: 0px; min-width: 0px; overflow: hidden; border-right-width: 0;'
                    : 'width: ' + desktopSidebarWidth + 'px;')
                : ''"
-           class="fixed inset-y-0 left-0 z-50 w-72 sidebar-navy-gradient text-white lg:static lg:translate-x-0 lg:shrink-0 flex flex-col border-r border-[#1D3A63] shadow-md relative overflow-x-hidden">
+           class="fixed inset-y-0 left-0 z-[120] -translate-x-full w-[min(18.5rem,86vw)] lg:w-72 sidebar-navy-gradient text-white lg:static lg:relative lg:translate-x-0 lg:shrink-0 flex flex-col border-r border-[#1D3A63] shadow-2xl lg:shadow-md overflow-x-hidden">
         
         <!-- Header Brand -->
         <div class="h-16 flex items-center px-5 gap-3 border-b border-white/10 bg-white/5 shrink-0">
@@ -1141,7 +1141,7 @@
                                     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(Auth::user()->isOwner() || !$opYear->is_archived): ?>
                                         <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(Auth::user()->isAdmin() && !$opYear->hasPassword()): ?>
                                             <button type="button"
-                                                    @click="$dispatch('open-workspace-no-password', { year: <?php echo e($opYear->year); ?>, title: 'Ruang Kerja <?php echo e($opYear->year); ?>' })"
+                                                    @click="mobileSidebarOpen = false; $dispatch('open-workspace-no-password', { year: <?php echo e($opYear->year); ?>, title: 'Ruang Kerja <?php echo e($opYear->year); ?>' })"
                                                     title="Password Ruang Kerja <?php echo e($opYear->year); ?> belum diatur"
                                                     class="px-2 py-1.5 text-center rounded-lg text-[11px] font-semibold transition-colors truncate text-slate-300 bg-white/5 hover:bg-white/15 hover:text-white">
                                                 <?php echo e(substr($mWork->name, 0, 3)); ?>
@@ -1149,7 +1149,7 @@
                                             </button>
                                         <?php elseif(Auth::user()->isAdmin() && !$opYear->isUnlockedForUser(Auth::id())): ?>
                                             <button type="button"
-                                                    @click="$dispatch('open-workspace-unlock', { year: <?php echo e($opYear->year); ?>, title: 'Ruang Kerja <?php echo e($opYear->year); ?>', actionUrl: '<?php echo e(route('company.year.unlock', $opYear->year)); ?>', redirectTo: '<?php echo e(route('company.month', [$opYear->year, $mWork->month])); ?>' })"
+                                                    @click="mobileSidebarOpen = false; $dispatch('open-workspace-unlock', { year: <?php echo e($opYear->year); ?>, title: 'Ruang Kerja <?php echo e($opYear->year); ?>', actionUrl: '<?php echo e(route('company.year.unlock', $opYear->year)); ?>', redirectTo: '<?php echo e(route('company.month', [$opYear->year, $mWork->month])); ?>' })"
                                                     title="Buka <?php echo e($mWork->name); ?> <?php echo e($opYear->year); ?>"
                                                     class="px-2 py-1.5 text-center rounded-lg text-[11px] font-semibold transition-colors truncate text-slate-300 bg-white/5 hover:bg-white/15 hover:text-white">
                                                 <?php echo e(substr($mWork->name, 0, 3)); ?>
@@ -1243,8 +1243,8 @@
     <div class="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-transparent page-transition">
         
         <!-- TOPBAR -->
-        <header class="h-16 navbar-glass px-4 sm:px-6 flex items-center justify-between sticky top-0 z-[100] shrink-0">
-            <div class="flex items-center gap-3 min-w-0">
+        <header class="h-14 lg:h-16 navbar-glass px-3 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-[100] shrink-0">
+            <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
                 <!-- Mobile sidebar toggle (Permanent color + subtle gradient on click) -->
                 <button type="button"
                         @click="mobileSidebarOpen = !mobileSidebarOpen"
@@ -1252,13 +1252,12 @@
                         :aria-expanded="mobileSidebarOpen.toString()"
                         aria-label="Toggle navigasi">
                     <svg class="w-4 h-4 shrink-0 transition-transform duration-200" x-show="!mobileSidebarOpen" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <rect x="3" y="4" width="18" height="16" rx="2" stroke-width="2"></rect>
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4v16M13 9l3 3-3 3"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h10"></path>
                     </svg>
                     <svg class="w-4 h-4 shrink-0 transition-transform duration-200" x-show="mobileSidebarOpen" x-cloak fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <rect x="3" y="4" width="18" height="16" rx="2" stroke-width="2"></rect>
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4v16M15 9l-3 3 3 3"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
                     </svg>
+                    <span class="hidden min-[360px]:inline sm:hidden">Menu</span>
                     <span class="hidden sm:inline" x-text="mobileSidebarOpen ? 'Tutup Navigasi' : 'Buka Navigasi'">Buka Navigasi</span>
                 </button>
 
@@ -1282,17 +1281,20 @@
 
                 <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(empty($hideTopbarWorkspaceIndicator) && (isset($group) || !empty($workspaceHeading))): ?>
                     <!-- Active Workspace Indicator (Shown inside Analisa / Payroll workspaces) -->
-                    <div class="flex items-center gap-2 text-xs sm:text-sm min-w-0">
+                    <div class="flex items-center gap-2 text-[11px] sm:text-sm min-w-0">
                         <span class="text-[#7B8794] font-medium hidden sm:inline shrink-0">Ruang Kerja:</span>
-                        <div class="flex items-center gap-2 bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] px-3 py-1 rounded-full font-bold truncate">
-                            <span class="w-2 h-2 rounded-full bg-[#142B4A] animate-pulse shrink-0"></span>
+                        <div class="flex items-center gap-1.5 sm:gap-2 bg-[#F5F7FA] text-[#142B4A] border border-[#E5EAF0] px-2.5 sm:px-3 py-1 rounded-full font-bold truncate max-w-[145px] min-[375px]:max-w-[190px] sm:max-w-none">
+                            <span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#142B4A] animate-pulse shrink-0"></span>
                             <span class="truncate"><?php echo e(isset($group) ? $group->name : $workspaceHeading); ?></span>
                         </div>
                     </div>
+                <?php else: ?>
+                    <!-- Compact Brand Title on Mobile when no Workspace Pill is displayed -->
+                    <span class="lg:hidden text-sm font-extrabold text-[#142B4A] tracking-tight truncate">Dadhen Mandiri</span>
                 <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
             </div>
 
-            <div class="flex items-center gap-3 sm:gap-4 shrink-0" x-data="{ notifDropdownOpen: false }">
+            <div class="flex items-center gap-1.5 sm:gap-4 shrink-0" x-data="{ notifDropdownOpen: false }">
 
                 <!-- Notification Dropdown -->
                 <div class="relative">
@@ -1301,7 +1303,8 @@
                         $notifs = Auth::user()->notifications()->take(5)->get();
                     ?>
                     <button @click="notifDropdownOpen = !notifDropdownOpen" 
-                            class="relative p-2 rounded-xl text-[#526780] hover:text-[#142B4A] hover:bg-[#F5F7FA] transition-colors focus:outline-none">
+                            class="relative p-2 rounded-xl text-[#526780] hover:text-[#142B4A] hover:bg-[#F5F7FA] transition-colors focus:outline-none"
+                            aria-label="Notifikasi">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path>
                         </svg>
@@ -1322,7 +1325,7 @@
                          x-transition:leave="transition ease-in duration-120"
                          x-transition:leave-start="opacity-100 translate-y-0 scale-100"
                          x-transition:leave-end="opacity-0 translate-y-1 scale-98"
-                         class="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-[#E5EAF0] py-2 z-50" x-cloak>
+                         class="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-auto sm:mt-2 w-auto sm:w-80 bg-white rounded-2xl shadow-xl border border-[#E5EAF0] py-2 z-50" x-cloak>
                         
                         <div class="px-4 py-2 border-b border-[#E5EAF0] flex items-center justify-between">
                             <span class="text-xs font-bold text-[#263445]">Notifikasi</span>
@@ -1360,11 +1363,61 @@
         </header>
 
         <!-- MAIN VIEW AREA -->
-        <main class="flex-1 min-h-0 min-w-0 <?php echo e(!empty($fullHeightMain) ? 'overflow-hidden' : 'overflow-y-auto'); ?> flex flex-col">
+        <?php $isSpreadsheetScreen = !empty($fullHeightMain) || isset($group); ?>
+        <main class="flex-1 min-h-0 min-w-0 <?php echo e(!empty($fullHeightMain) ? 'overflow-hidden' : ($isSpreadsheetScreen ? 'overflow-y-auto overflow-x-hidden' : 'overflow-y-auto overflow-x-hidden pb-20 lg:pb-0')); ?> flex flex-col">
             <?php echo e($slot ?? ''); ?>
 
             <?php echo $__env->yieldContent('content'); ?>
         </main>
+
+        <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(!$isSpreadsheetScreen): ?>
+            <!-- MOBILE BOTTOM NAVIGATION (One-handed Navigation on <1024px non-spreadsheet pages) -->
+            <nav aria-label="Navigasi bawah mobile"
+                 class="lg:hidden fixed bottom-0 inset-x-0 z-[95] bg-white/95 backdrop-blur-md border-t border-[#E2EAF3] shadow-[0_-4px_16px_rgba(20,43,74,0.06)] px-1.5 py-1 flex items-center justify-around">
+                <a href="<?php echo e(route('dashboard')); ?>"
+                   class="flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[10px] font-bold transition-colors <?php echo e(request()->routeIs('dashboard') ? 'text-[#142B4A] bg-sky-50' : 'text-slate-500 hover:text-[#142B4A]'); ?>">
+                    <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path>
+                    </svg>
+                    <span class="truncate">Dasbor</span>
+                </a>
+
+                <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(Auth::user()?->isOwner()): ?>
+                    <a href="<?php echo e(route('company.analytics')); ?>"
+                       class="flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[10px] font-bold transition-colors <?php echo e(request()->routeIs('company.analytics*') || request()->routeIs('company.yearly-comparison*') ? 'text-[#142B4A] bg-sky-50' : 'text-slate-500 hover:text-[#142B4A]'); ?>">
+                        <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                        </svg>
+                        <span class="truncate">Analitik</span>
+                    </a>
+
+                    <a href="<?php echo e(route('company.users.index')); ?>"
+                       class="flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[10px] font-bold transition-colors <?php echo e(request()->routeIs('company.users*') ? 'text-[#142B4A] bg-sky-50' : 'text-slate-500 hover:text-[#142B4A]'); ?>">
+                        <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                        </svg>
+                        <span class="truncate">Pengguna</span>
+                    </a>
+
+                    <a href="<?php echo e(route('company.activity-logs.index')); ?>"
+                       class="flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[10px] font-bold transition-colors <?php echo e(request()->routeIs('company.activity-logs*') ? 'text-[#142B4A] bg-sky-50' : 'text-slate-500 hover:text-[#142B4A]'); ?>">
+                        <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+                        </svg>
+                        <span class="truncate">Log</span>
+                    </a>
+                <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
+
+                <button type="button"
+                        @click="mobileSidebarOpen = true"
+                        class="flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-[10px] font-bold transition-colors <?php echo e(request()->routeIs('company.year*', 'company.month*') ? 'text-[#142B4A] bg-sky-50' : 'text-slate-500 hover:text-[#142B4A]'); ?>">
+                    <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                    </svg>
+                    <span class="truncate">Periode</span>
+                </button>
+            </nav>
+        <?php endif; ?><?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if ENDBLOCK]><![endif]--><?php endif; ?>
     </div>
 
     <?php if(\Livewire\Mechanisms\ExtendBlade\ExtendBlade::isRenderingLivewireComponent()): ?><!--[if BLOCK]><![endif]--><?php endif; ?><?php if(isset($group, $userRole) && $userRole === 'admin'): ?>
@@ -1498,7 +1551,7 @@
             'bg-rose-50 border-rose-200 text-rose-950': toastType === 'error',
             'bg-amber-50 border-amber-200 text-amber-950': toastType === 'warning'
          }"
-         class="fixed bottom-5 right-5 z-[9999] max-w-sm w-[calc(100%-2.5rem)] sm:w-full rounded-xl shadow-2xl p-4 flex items-center gap-3 border" x-cloak>
+         class="fixed <?php echo e(empty($isSpreadsheetScreen) ? 'bottom-20 lg:bottom-5' : 'bottom-4 lg:bottom-5'); ?> left-3 right-3 sm:left-auto sm:right-5 z-[9999] sm:max-w-sm sm:w-full rounded-xl shadow-2xl p-3.5 sm:p-4 flex items-center gap-3 border" x-cloak>
         <div :class="{
             'bg-emerald-500': toastType === 'success',
             'bg-sky-500': toastType === 'info',

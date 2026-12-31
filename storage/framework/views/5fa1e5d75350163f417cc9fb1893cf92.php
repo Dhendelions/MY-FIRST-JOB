@@ -70,28 +70,28 @@
      class="relative min-h-screen w-full bg-[#F5F7FA] flex flex-col lg:grid lg:grid-cols-2 lg:overflow-hidden">
 
     <!-- MOBILE HEADER BRANDING (Responsive fallback for screens < 1024px) -->
-    <div class="lg:hidden bg-[#142B4A] px-6 py-5 text-white border-b border-[#1B355A] shrink-0">
+    <div class="lg:hidden bg-[#142B4A] px-4 sm:px-6 py-4 sm:py-5 text-white border-b border-[#1B355A] shrink-0">
         <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shadow-xs text-white shrink-0">
+            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shadow-xs text-white shrink-0">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
                 </svg>
             </div>
-            <div>
-                <span class="text-lg font-extrabold tracking-tight text-white block leading-tight">Dadhen Mandiri</span>
-                <p class="text-[11px] text-slate-300 font-medium">Aplikasi Spreadsheet Kolaboratif Modern</p>
+            <div class="min-w-0">
+                <span class="text-base sm:text-lg font-extrabold tracking-tight text-white block leading-tight truncate">Dadhen Mandiri</span>
+                <p class="text-[11px] text-slate-300 font-medium truncate">Aplikasi Spreadsheet Kolaboratif Modern</p>
             </div>
         </div>
     </div>
 
     <!-- LEFT SLOT: REGISTER FORM (Shown when authMode === 'register') -->
     <div id="auth-register-slot"
-         class="auth-slot-panel lg:col-start-1 lg:row-start-1 flex-1 lg:flex-none flex items-center justify-center p-6 sm:p-10 bg-[#F5F7FA] overflow-y-auto <?php echo e($resolvedInitialMode === 'register' ? 'is-active-slot is-mobile-active' : 'is-hidden-slot is-mobile-hidden'); ?>"
+         class="auth-slot-panel lg:col-start-1 lg:row-start-1 flex-1 lg:flex-none flex items-center justify-center p-4 sm:p-10 bg-[#F5F7FA] overflow-y-auto <?php echo e($resolvedInitialMode === 'register' ? 'is-active-slot is-mobile-active' : 'is-hidden-slot is-mobile-hidden'); ?>"
          aria-hidden="<?php echo e($resolvedInitialMode === 'register' ? 'false' : 'true'); ?>">
-        <div class="w-full max-w-md bg-white border border-[#E5EAF0] rounded-2xl p-8 shadow-sm my-auto">
+        <div class="w-full max-w-md bg-white border border-[#E5EAF0] rounded-2xl p-5 sm:p-8 shadow-sm my-auto">
 
-            <div class="mb-6">
-                <h2 class="text-2xl font-bold text-[#263445] tracking-tight">Daftar Akun Baru</h2>
+            <div class="mb-5 sm:mb-6">
+                <h2 class="text-xl sm:text-2xl font-bold text-[#263445] tracking-tight">Daftar Akun Baru</h2>
                 <p class="text-xs sm:text-sm text-[#7B8794] mt-1">Lengkapi data untuk bergabung ke ruang kerja Dadhen Mandiri</p>
             </div>
 
@@ -165,12 +165,12 @@
 
     <!-- RIGHT SLOT: LOGIN FORM (Default mode: authMode === 'login') -->
     <div id="auth-login-slot"
-         class="auth-slot-panel lg:col-start-2 lg:row-start-1 flex-1 lg:flex-none flex items-center justify-center p-6 sm:p-10 bg-[#F5F7FA] overflow-y-auto <?php echo e($resolvedInitialMode === 'login' ? 'is-active-slot is-mobile-active' : 'is-hidden-slot is-mobile-hidden'); ?>"
+         class="auth-slot-panel lg:col-start-2 lg:row-start-1 flex-1 lg:flex-none flex items-center justify-center p-4 sm:p-10 bg-[#F5F7FA] overflow-y-auto <?php echo e($resolvedInitialMode === 'login' ? 'is-active-slot is-mobile-active' : 'is-hidden-slot is-mobile-hidden'); ?>"
          aria-hidden="<?php echo e($resolvedInitialMode === 'login' ? 'false' : 'true'); ?>">
-        <div class="w-full max-w-md bg-white border border-[#E5EAF0] rounded-2xl p-8 shadow-sm my-auto">
+        <div class="w-full max-w-md bg-white border border-[#E5EAF0] rounded-2xl p-5 sm:p-8 shadow-sm my-auto">
 
-            <div class="mb-6">
-                <h2 class="text-2xl font-bold text-[#263445] tracking-tight">Selamat Datang Kembali</h2>
+            <div class="mb-5 sm:mb-6">
+                <h2 class="text-xl sm:text-2xl font-bold text-[#263445] tracking-tight">Selamat Datang Kembali</h2>
                 <p class="text-xs sm:text-sm text-[#7B8794] mt-1">Masuk dengan email dan password akun Anda</p>
             </div>
 
